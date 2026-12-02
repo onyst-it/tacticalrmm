@@ -17,7 +17,7 @@ def agent():
 
 
 def test_battery_post_updates_only_authenticated_agent(agent):
-    user = User.objects.create(username="battery-test", agent=agent, is_agent=True)
+    user = User.objects.create(username="battery-test", agent=agent)
     other = Agent.objects.create(hostname="other", agent_id="other", site=agent.site)
     request = APIRequestFactory().post(
         "/api/v3/battery/", {"state": "on_battery", "percent": 0}, format="json"
@@ -33,7 +33,7 @@ def test_battery_post_updates_only_authenticated_agent(agent):
 
 @pytest.mark.parametrize("percent", [-1, 101, True, "50"])
 def test_battery_rejects_invalid_percentage(agent, percent):
-    user = User.objects.create(username="battery-test", agent=agent, is_agent=True)
+    user = User.objects.create(username="battery-test", agent=agent)
     request = APIRequestFactory().post(
         "/api/v3/battery/", {"state": "charging", "percent": percent}, format="json"
     )
