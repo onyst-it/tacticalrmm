@@ -73,6 +73,10 @@ app.conf.beat_schedule = {
         "task": "core.tasks.sync_scheduled_tasks",
         "schedule": crontab(minute="*/2", hour="*"),
     },
+    "sync-mesh-inventory": {
+        "task": "core.tasks.sync_mesh_inventory_task",
+        "schedule": timedelta(minutes=2),
+    },
     "sync-mesh-perms-task": {
         "task": "core.tasks.sync_mesh_perms_task",
         "schedule": crontab(minute="*/4", hour="*"),

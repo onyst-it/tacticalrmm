@@ -162,6 +162,7 @@ class AgentTableSerializer(serializers.ModelSerializer):
             "monitoring_type",
             "description",
             "needs_reboot",
+            "battery_status",
             "pending_actions_count",
             "status",
             "overdue_text_alert",

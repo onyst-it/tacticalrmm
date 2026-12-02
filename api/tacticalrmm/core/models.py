@@ -652,3 +652,15 @@ class Schedule(BaseAuditModel):
         from .serializers import ScheduleAuditSerializer
 
         return ScheduleAuditSerializer(schedule).data
+
+
+class MeshInventoryGroup(models.Model):
+    client = models.OneToOneField(
+        "clients.Client", null=True, on_delete=models.SET_NULL
+    )
+    mesh_group_id = models.CharField(max_length=140, unique=True)
+
+
+class MeshInventoryNode(models.Model):
+    agent = models.OneToOneField("agents.Agent", null=True, on_delete=models.SET_NULL)
+    mesh_node_id = models.CharField(max_length=140, unique=True)

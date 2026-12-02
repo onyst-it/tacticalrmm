@@ -523,6 +523,22 @@ class AgentMeshCentral(APIView):
             Agent.objects.select_related("site__client").defer(*AGENT_DEFER),
             agent_id=agent_id,
         )
+        if getattr(settings, "MESH_INVENTORY_SYNC", False):
+            from core.mesh_inventory import canonical_node
+            from core.models import MeshInventoryNode
+
+            node = canonical_node(agent.mesh_node_id)
+            if (
+                not node
+                or not MeshInventoryNode.objects.filter(
+                    agent_id=agent.pk, mesh_node_id=node
+                ).exists()
+            ):
+                return Response(
+                    {"detail": "MeshCentral node verification required."}, status=409
+                )
+            agent.mesh_node_id = node.removeprefix("node//")
+
         core = get_core_settings()
 
         user = (

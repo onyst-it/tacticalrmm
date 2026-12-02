@@ -698,3 +698,22 @@ def scheduled_task_runner():
                 logger.debug(items)
 
     return items
+
+
+@app.task(bind=True, ignore_result=True, time_limit=120)
+def sync_mesh_inventory_task(self, client_id=None, agent_pk=None, site_id=None):
+    if not getattr(settings, "MESH_INVENTORY_SYNC", False):
+        return
+
+    from core.mesh_inventory import MeshInventoryUnavailable, reconcile_inventory
+
+    with redis_lock("trmm-mesh-inventory", self.request.id) as acquired:
+        if not acquired:
+            if client_id is not None or agent_pk is not None or site_id is not None:
+                raise self.retry(countdown=3, max_retries=5)
+            return
+        try:
+            summary = reconcile_inventory(client_id, agent_pk, site_id)
+        except MeshInventoryUnavailable as error:
+            raise self.retry(exc=error, countdown=10, max_retries=4)
+        logger.info("MeshCentral inventory reconciliation: %s", summary)

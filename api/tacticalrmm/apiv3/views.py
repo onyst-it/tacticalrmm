@@ -74,6 +74,40 @@ class CheckIn(APIView):
         return Response("ok")
 
 
+class AgentBattery(APIView):
+    authentication_classes = [TokenAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        agent = get_object_or_404(Agent.objects.only("pk"), user=request.user)
+        status = request.data.get("state")
+        percent = request.data.get("percent")
+
+        if not isinstance(status, str) or status not in {
+            "charging",
+            "plugged_in",
+            "on_battery",
+            "no_battery",
+            "unknown",
+        }:
+            return Response({"state": "Invalid battery state."}, status=400)
+        if percent is not None and (
+            type(percent) is not int
+            or not 0 <= percent <= 100
+            or status == "no_battery"
+        ):
+            return Response({"percent": "Invalid battery percentage."}, status=400)
+
+        Agent.objects.filter(pk=agent.pk).update(
+            battery_status={
+                "state": status,
+                "percent": percent,
+                "reported_at": djangotime.now().isoformat(),
+            }
+        )
+        return Response(status=204)
+
+
 class SyncMeshNodeID(APIView):
     authentication_classes = [TokenAuthentication]
     permission_classes = [IsAuthenticated]
@@ -83,8 +117,21 @@ class SyncMeshNodeID(APIView):
             Agent.objects.defer(*AGENT_DEFER),
             user=request.user,
         )
-        if agent.mesh_node_id != request.data["nodeid"]:
-            agent.mesh_node_id = request.data["nodeid"]
+        node_id = request.data["nodeid"]
+        if getattr(settings, "MESH_INVENTORY_SYNC", False):
+            from core.mesh_inventory import canonical_node
+            from core.models import MeshInventoryNode
+
+            verified = MeshInventoryNode.objects.filter(agent_id=agent.pk).first()
+            if verified and canonical_node(node_id) != verified.mesh_node_id:
+                return Response(
+                    {"detail": "MeshCentral node verification required."}, status=409
+                )
+            if node_id is None or not canonical_node(node_id):
+                return Response({"nodeid": "Invalid MeshCentral node ID."}, status=400)
+
+        if agent.mesh_node_id != node_id:
+            agent.mesh_node_id = node_id
             agent.save(update_fields=["mesh_node_id"])
 
         if request.data.get("run_sync_task"):

@@ -102,6 +102,7 @@ class Agent(BaseAuditModel):
     )
     description = models.CharField(null=True, blank=True, max_length=255)
     mesh_node_id = models.CharField(null=True, blank=True, max_length=255)
+    battery_status = models.JSONField(null=True, blank=True, editable=False)
     overdue_email_alert = models.BooleanField(default=False)
     overdue_text_alert = models.BooleanField(default=False)
     overdue_dashboard_alert = models.BooleanField(default=False)
