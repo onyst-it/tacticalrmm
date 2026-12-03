@@ -82,6 +82,7 @@ class AgentBattery(APIView):
         agent = get_object_or_404(Agent.objects.only("pk"), user=request.user)
         status = request.data.get("state")
         percent = request.data.get("percent")
+        source = request.data.get("source")
 
         if not isinstance(status, str) or status not in {
             "charging",
@@ -98,13 +99,17 @@ class AgentBattery(APIView):
         ):
             return Response({"percent": "Invalid battery percentage."}, status=400)
 
-        Agent.objects.filter(pk=agent.pk).update(
-            battery_status={
-                "state": status,
-                "percent": percent,
-                "reported_at": djangotime.now().isoformat(),
-            }
-        )
+        if source is not None and (source != "ups" or status == "no_battery"):
+            return Response({"source": "Invalid battery source."}, status=400)
+
+        battery_status = {
+            "state": status,
+            "percent": percent,
+            "reported_at": djangotime.now().isoformat(),
+        }
+        if source is not None:
+            battery_status["source"] = source
+        Agent.objects.filter(pk=agent.pk).update(battery_status=battery_status)
         return Response(status=204)
 
 
