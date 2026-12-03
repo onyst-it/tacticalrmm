@@ -327,6 +327,18 @@ KnoxAuthMiddlewareStack = lambda inner: KnoxAuthMiddlewareInstance(  # noqa
 
 
 def get_latest_trmm_ver() -> str:
+    release_cache = getattr(settings, "UPSTREAM_RELEASE_CACHE_FILE", None)
+    if release_cache is not None:
+        from packaging.version import Version
+
+        try:
+            with open(release_cache, encoding="utf-8") as source:
+                available = json.load(source)["version"]
+            installed = settings.TRMM_VERSION
+            return available if Version(available) > Version(installed) else installed
+        except (OSError, KeyError, TypeError, ValueError):
+            return "error"
+
     url = "https://raw.githubusercontent.com/amidaware/tacticalrmm/master/api/tacticalrmm/tacticalrmm/settings.py"
     try:
         r = requests.get(url, timeout=5)
