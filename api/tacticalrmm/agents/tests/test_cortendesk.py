@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -61,7 +62,9 @@ def pilot(configuration):
     )
     role.can_view_clients.add(client)
     operator = User.objects.create(username="operator", role=role)
-    config = configuration(client_id=client.pk, operator_id=operator.pk)
+    config = configuration(
+        client_id=client.pk, operator_id=operator.pk, allow_cli_password_rotation=True
+    )
     return agent, operator, config
 
 
@@ -78,6 +81,32 @@ def call(agent, user, action=None):
         view = CortenDeskAction.as_view()
     force_authenticate(req, user=user)
     return view(req, agent_id=agent.agent_id)
+
+
+@pytest.mark.django_db
+def test_stock_link_and_launchers_work_with_rotation_disabled(pilot, configuration):
+    agent, operator, _ = pilot
+    configuration(client_id=agent.site.client_id, operator_id=operator.pk)
+    rpc = AsyncMock(return_value={"status": "ok", "id": "Pilot123"})
+    with (
+        patch.object(Agent, "nats_cmd", rpc),
+        patch.object(AddressBook, "check_shared") as book,
+    ):
+        assert call(agent, operator, "link").status_code == 204
+        status = call(agent, operator)
+        assert status.data["state"] == "linked"
+        assert status.data["allow_cli_password_rotation"] is False
+        assert status.data["desktop_url"] == "rustdesk://connection/new/Pilot123"
+        assert (
+            status.data["web_url"] == "https://desk.example.test/webclient?id=Pilot123"
+        )
+        assert call(agent, operator, "rotate").status_code == 409
+        assert not CortenDeskLink.objects.get(agent=agent).pending_password
+        rpc.assert_awaited_once()
+        probe = rpc.call_args.args[0]
+        assert probe["func"] == "cortendesk_probe"
+        assert "password" not in probe["payload"]
+        book.assert_not_called()
 
 
 @pytest.mark.django_db
@@ -101,7 +130,12 @@ def test_rotation_resumes_book_sync_without_touching_the_endpoint(pilot):
         assert candidate not in str(link.pending_password)
         assert call(agent, operator).data["state"] == "sync_pending"
         assert call(agent, operator, "reveal").status_code == 409
-        assert call(agent, operator, "retry").status_code == 204
+        with patch.object(
+            CortenDeskConfig,
+            "load",
+            return_value=replace(config, allow_cli_password_rotation=False),
+        ):
+            assert call(agent, operator, "retry").status_code == 204
 
         status = call(agent, operator)
         assert status.data["state"] == "ready"
@@ -121,6 +155,10 @@ def test_rotation_resumes_book_sync_without_touching_the_endpoint(pilot):
         ]
         assert rpc.call_args_list[0].args[0]["payload"]["api_server"] == (
             "https://desk-client.example.test"
+        )
+        assert (
+            rpc.call_args_list[2].args[0]["payload"]["allow_cli_password_rotation"]
+            == "true"
         )
         assert all(candidate not in str(entry) for entry in AuditLog.objects.values())
 
