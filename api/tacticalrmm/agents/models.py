@@ -97,6 +97,7 @@ class Agent(BaseAuditModel):
     boot_time = models.FloatField(null=True, blank=True)
     logged_in_username = models.CharField(null=True, blank=True, max_length=255)
     last_logged_in_user = models.CharField(null=True, blank=True, max_length=255)
+    windows_user_context = models.JSONField(null=True, blank=True, editable=False)
     monitoring_type = models.CharField(
         max_length=30, choices=AgentMonType.choices, default=AgentMonType.SERVER
     )

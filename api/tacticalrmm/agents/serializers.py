@@ -100,6 +100,7 @@ class AgentTableSerializer(serializers.ModelSerializer):
     site_name = serializers.ReadOnlyField(source="site.name")
     logged_username = serializers.SerializerMethodField()
     italic = serializers.SerializerMethodField()
+    windows_user_context = serializers.JSONField(read_only=True)
     policy = serializers.ReadOnlyField(source="policy.id")
     alert_template = serializers.SerializerMethodField()
     pending_actions_count = serializers.SerializerMethodField()
@@ -180,6 +181,7 @@ class AgentTableSerializer(serializers.ModelSerializer):
             "checks",
             "maintenance_mode",
             "logged_username",
+            "windows_user_context",
             "italic",
             "policy",
             "block_policy_inheritance",
