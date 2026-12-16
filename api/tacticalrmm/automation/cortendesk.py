@@ -32,7 +32,7 @@ RUSTDESK_VERSION = "1.5.5"
 RUSTDESK_MSI_SHA256 = "ce62a2b8a9071c295eb7a8661854005caeca502a27d99fee377ebc5e775efa8b"
 RUSTDESK_EXE_SHA256 = "de5471920c1073f590bfb8f598e47f96973251040c732eb3b0e882ba1d494bd8"
 RUSTDESK_DLL_SHA256 = "0cd52912d9a428044627a2f74cfb8fe7e7d0ba05d48f1296428442f2f4dcf05e"
-NETWORK_DEFAULTS = {"id_port": 21116, "relay_port": 21117}
+NETWORK_DEFAULTS = {"id_port": 21116, "relay_port": 21117, "use_websocket": False}
 STATES = (
     "compliant",
     "installer_download_failed",
@@ -51,6 +51,7 @@ class DeploymentSettings(serializers.Serializer):
     id_port = serializers.IntegerField(min_value=1, max_value=65535)
     relay_host = serializers.CharField(max_length=253)
     relay_port = serializers.IntegerField(min_value=1, max_value=65535)
+    use_websocket = serializers.BooleanField(required=False, default=False)
     public_key = serializers.CharField(max_length=128)
     policy_ids = serializers.PrimaryKeyRelatedField(
         many=True, queryset=Policy.objects.all()
@@ -99,11 +100,18 @@ class DeploymentSettings(serializers.Serializer):
 def deployment_config(network):
     if not network:
         return {}
+    use_websocket = network.get("use_websocket", False)
+    id_server = network["id_host"]
+    relay_server = network["relay_host"]
+    if not use_websocket:
+        id_server += f":{network['id_port']}"
+        relay_server += f":{network['relay_port']}"
     return {
         "origin": network["origin"],
         "client_api_origin": network["client_api_origin"],
-        "id_server": f"{network['id_host']}:{network['id_port']}",
-        "relay_server": f"{network['relay_host']}:{network['relay_port']}",
+        "id_server": id_server,
+        "relay_server": relay_server,
+        "use_websocket": use_websocket,
         "public_key": network["public_key"],
         "client_sha256": RUSTDESK_EXE_SHA256,
         "client_library_sha256": RUSTDESK_DLL_SHA256,

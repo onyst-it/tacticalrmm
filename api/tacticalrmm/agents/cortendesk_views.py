@@ -175,6 +175,7 @@ class CortenDeskAction(CortenDeskView):
                 "relay_server": config.relay_server,
                 "api_server": config.client_api_origin,
                 "public_key": config.public_key,
+                "use_websocket": "true" if config.use_websocket else "false",
                 "expected_id": expected_id,
             },
         }
