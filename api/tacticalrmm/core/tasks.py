@@ -141,12 +141,15 @@ def resolve_pending_actions() -> None:
         .filter(action_type=PAAction.AGENT_UPDATE, status=PAStatus.PENDING)
     )
 
-    to_update: list[int] = [
-        action.id
-        for action in actions
-        if pyver.parse(action.agent.version) == pyver.parse(settings.LATEST_AGENT_VER)
-        and action.agent.status == AGENT_STATUS_ONLINE
-    ]
+    to_update: list[int] = []
+    for action in actions:
+        if action.agent.status != AGENT_STATUS_ONLINE:
+            continue
+        details = action.details if isinstance(action.details, dict) else {}
+        target = details.get("version") or settings.LATEST_AGENT_VER
+        with suppress(pyver.InvalidVersion, TypeError):
+            if pyver.Version(action.agent.version) >= pyver.Version(target):
+                to_update.append(action.id)
 
     PendingAction.objects.filter(pk__in=to_update).update(status=PAStatus.COMPLETED)
 

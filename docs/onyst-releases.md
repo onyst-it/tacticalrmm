@@ -1,6 +1,6 @@
 # ONYST TacticalRMM release numbering
 
-Use `Major.Minor.Patch.Revision` in ONYST source tags, version displays, and signed release records. The first three fields follow the upstream version of the individual fork. The fourth starts at 1 for each upstream version and increases with each ONYST release. If a revision was signed, published, or withheld, advance to the next number. A new upstream base starts a new revision sequence.
+Use `Major.Minor.Patch.Revision` in ONYST source tags, version displays, and signed release records. The first three fields follow the upstream version of the individual fork. The fourth starts at 1 for each upstream version and increases with each ONYST release. If a revision was signed, published, or withheld, advance to the next number. An upstream consolidation takes revision 0 on the new base, for example `2.12.1.0`. The first ONYST change on that base takes revision 1.
 
 | Fork | Upstream base | ONYST version | Version source |
 | --- | --- | --- | --- |

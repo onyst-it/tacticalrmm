@@ -20,6 +20,7 @@ from nats.errors import TimeoutError
 from packaging import version as pyver
 from packaging.version import Version as LooseVersion
 
+from agents.owned_updates import owned_release, owned_update_payload
 from agents.utils import (
     calculate_agent_checks,
     get_agent_url,
@@ -219,11 +220,27 @@ class Agent(BaseAuditModel):
             )
             return "noarch"
 
-        if pyver.parse(self.version) <= pyver.parse("1.3.0"):
+        try:
+            installed_version = pyver.Version(self.version)
+        except (pyver.InvalidVersion, TypeError):
+            return "invalid version"
+        if installed_version <= pyver.Version("1.3.0"):
             return "not supported"
-
-        url = get_agent_url(goarch=self.goarch, plat=self.plat, token=token)
-        bin = f"tacticalagent-v{ver}-{self.plat}-{self.goarch}.exe"
+        release = owned_release()
+        if release is None:
+            if not force and installed_version >= pyver.Version(ver):
+                return "already current"
+            payload = {
+                "url": get_agent_url(goarch=self.goarch, plat=self.plat, token=token),
+                "version": ver,
+                "inno": f"tacticalagent-v{ver}-{self.plat}-{self.goarch}.exe",
+            }
+        else:
+            payload = owned_update_payload(
+                self.agent_id, self.plat, self.goarch, self.version, release
+            )
+            if payload is None:
+                return "not eligible"
 
         if not force:
             if self.pendingactions.filter(  # type: ignore
@@ -236,21 +253,12 @@ class Agent(BaseAuditModel):
             PendingAction.objects.create(
                 agent=self,
                 action_type=PAAction.AGENT_UPDATE,
-                details={
-                    "url": url,
-                    "version": ver,
-                    "inno": bin,
-                },
+                details=payload,
             )
 
-        nats_data = {
-            "func": "agentupdate",
-            "payload": {
-                "url": url,
-                "version": ver,
-                "inno": bin,
-            },
-        }
+        nats_data = {"func": "agentupdate", "payload": payload}
+        if force and release is None:
+            payload["force"] = "true"
         asyncio.run(self.nats_cmd(nats_data, wait=False))
         return "created"
 

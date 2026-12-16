@@ -23,6 +23,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from agents.owned_updates import eligible_update_ids, owned_release
 from agents.utils import get_agent_url
 from core.models import CoreSettings
 from core.permissions import RunServerScriptPerms
@@ -624,10 +625,16 @@ def get_agent_versions(request):
         .filter_by_role(request.user)  # type: ignore
         .select_related("site__client")
     )
+    release = owned_release()
+    target = (
+        release.get("version") if release is not None else settings.LATEST_AGENT_VER
+    )
+    eligible = eligible_update_ids(agents, release)
     return Response(
         {
-            "versions": [settings.LATEST_AGENT_VER],
+            "versions": [target] if target else [],
             "agents": AgentHostnameSerializer(agents, many=True).data,
+            "eligible_agent_ids": eligible,
         }
     )
 
@@ -638,16 +645,13 @@ def update_agents(request):
     q = (
         Agent.objects.filter_by_role(request.user)  # type: ignore
         .filter(agent_id__in=request.data["agent_ids"])
-        .only("agent_id", "version")
+        .only("agent_id", "version", "plat", "goarch")
     )
-    agent_ids: list[str] = [
-        i.agent_id
-        for i in q
-        if pyver.parse(i.version) < pyver.parse(settings.LATEST_AGENT_VER)
-    ]
-
-    token, _ = token_is_valid()
-    send_agent_update_task.delay(agent_ids=agent_ids, token=token, force=False)
+    release = owned_release()
+    agent_ids = eligible_update_ids(q, release)
+    if agent_ids:
+        token = token_is_valid()[0] if release is None else ""
+        send_agent_update_task.delay(agent_ids=agent_ids, token=token, force=False)
     return Response("ok")
 
 
