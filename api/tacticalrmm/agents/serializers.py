@@ -89,7 +89,7 @@ class AgentSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Agent
-        exclude = ["id"]
+        exclude = ["id", "choco_installed"]
 
 
 class AgentTableSerializer(serializers.ModelSerializer):
@@ -237,7 +237,7 @@ class AgentHistorySerializer(serializers.ModelSerializer):
 class AgentAuditSerializer(serializers.ModelSerializer):
     class Meta:
         model = Agent
-        exclude = ["disks", "services", "wmi_detail"]
+        exclude = ["disks", "services", "wmi_detail", "choco_installed"]
 
 
 class AgentTerminalDefaultsSerializer(serializers.ModelSerializer):

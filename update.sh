@@ -638,7 +638,6 @@ python manage.py generate_json_schemas
 python manage.py delete_tokens
 python manage.py collectstatic --no-input
 python manage.py reload_nats
-python manage.py load_chocos
 python manage.py create_installer_user
 python manage.py create_natsapi_conf
 python manage.py create_uwsgi_conf

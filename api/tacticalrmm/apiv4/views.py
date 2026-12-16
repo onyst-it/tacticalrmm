@@ -6,7 +6,7 @@ from rest_framework.views import APIView
 
 from agents.models import Agent
 from logs.models import PendingAction
-from tacticalrmm.constants import AGENT_DEFER, PAStatus
+from tacticalrmm.constants import AGENT_DEFER, PAAction, PAStatus
 
 
 class ChocoResultV4(APIView):
@@ -15,7 +15,10 @@ class ChocoResultV4(APIView):
 
     def patch(self, request, agentid, pk):
         agent = get_object_or_404(Agent.objects.defer(*AGENT_DEFER), user=request.user)
-        action = get_object_or_404(PendingAction, agent=agent, pk=pk)
+        # Preserve completion receipts for work dispatched before retirement.
+        action = get_object_or_404(
+            PendingAction, agent=agent, pk=pk, action_type=PAAction.CHOCO_INSTALL
+        )
 
         results: str = request.data["results"]
 

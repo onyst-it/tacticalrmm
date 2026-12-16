@@ -147,13 +147,9 @@ class Choco(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
-        agent = get_object_or_404(
-            Agent.objects.defer(*AGENT_DEFER),
-            user=request.user,
-        )
-        agent.choco_installed = request.data["installed"]
-        agent.save(update_fields=["choco_installed"])
-        return Response("ok")
+        # Older agents still report package manager status during startup.
+        get_object_or_404(Agent.objects.only("pk"), user=request.user)
+        return Response(status=204)
 
 
 class WinUpdates(APIView):

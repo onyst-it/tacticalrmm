@@ -138,7 +138,6 @@ EOF
   python manage.py collectstatic --no-input
   python manage.py initial_db_setup
   python manage.py initial_mesh_setup
-  python manage.py load_chocos
   python manage.py load_community_scripts
   python manage.py reload_nats
   python manage.py create_natsapi_conf

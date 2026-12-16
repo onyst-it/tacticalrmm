@@ -532,7 +532,6 @@
       python manage.py generate_json_schemas
       python manage.py collectstatic --no-input
       python manage.py create_natsapi_conf
-      python manage.py load_chocos
       python manage.py load_community_scripts
       echo "from accounts.models import User; User.objects.create_superuser('{{ django_user }}', '{{ github_email }}', '{{ django_password }}') if not User.objects.filter(username='{{ django_user }}').exists() else 0;" | python manage.py shell
       python manage.py create_installer_user

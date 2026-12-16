@@ -42,7 +42,6 @@ class DetailAgentSerializer(serializers.ModelSerializer[Agent]):
             "overdue_time",
             "check_interval",
             "needs_reboot",
-            "choco_installed",
             "wmi_detail",
             "patches_last_installed",
             "time_zone",

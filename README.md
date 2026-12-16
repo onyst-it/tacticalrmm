@@ -27,7 +27,6 @@ Demo database resets every hour. A lot of features are disabled for obvious reas
 - Windows patch management
 - Automated checks with email/SMS/Webhook alerting (cpu, disk, memory, services, scripts, event logs)
 - Automated task runner (run scripts on a schedule)
-- Remote software installation via chocolatey
 - Software and hardware inventory
 
 ## Windows agent versions supported

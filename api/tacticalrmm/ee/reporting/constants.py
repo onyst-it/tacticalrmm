@@ -51,7 +51,6 @@ REPORTING_MODELS = (
     ("AuditLog", "logs"),
     ("DebugLog", "logs"),
     ("PendingAction", "logs"),
-    ("ChocoSoftware", "software"),
     ("InstalledSoftware", "software"),
     ("WinUpdate", "winupdate"),
     ("WinUpdatePolicy", "winupdate"),

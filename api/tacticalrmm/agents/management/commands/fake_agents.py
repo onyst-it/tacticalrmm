@@ -94,7 +94,6 @@ class Command(BaseCommand):
 
         call_command("load_community_scripts")
         call_command("initial_db_setup")
-        call_command("load_chocos")
         call_command("create_installer_user")
 
         core = CoreSettings.objects.first()

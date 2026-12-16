@@ -5,9 +5,9 @@ from unittest.mock import patch
 from django.conf import settings
 from model_bakery import baker
 
+from logs.models import PendingAction
 from tacticalrmm.test import TacticalTestCase
 
-from .models import ChocoSoftware
 from .serializers import InstalledSoftwareSerializer
 
 base_url = "/software"
@@ -18,18 +18,9 @@ class TestSoftwareViews(TacticalTestCase):
         self.authenticate()
         self.setup_coresettings()
 
-    def test_chocos_get(self):
-        url = f"{base_url}/chocos/"
-        with open(os.path.join(settings.BASE_DIR, "software/chocos.json")) as f:
-            chocos = json.load(f)
-
-        if ChocoSoftware.objects.exists():
-            ChocoSoftware.objects.all().delete()
-
-        ChocoSoftware(chocos=chocos).save()
-        resp = self.client.get(url)
-        self.assertEqual(resp.status_code, 200)
-        self.check_not_authenticated("get", url)
+    def test_retired_package_catalog_is_unavailable(self):
+        response = self.client.get(f"{base_url}/chocos/")
+        self.assertEqual(response.status_code, 404)
 
     def test_get_installed_software(self):
         # test a call where agent doesn't exist
@@ -65,41 +56,14 @@ class TestSoftwareViews(TacticalTestCase):
         self.check_not_authenticated("get", url)
 
     @patch("agents.models.Agent.nats_cmd")
-    def test_install_softare(self, nats_cmd):
-        # test agent doesn't exist
-        r = self.client.post(f"{base_url}/kjh34kj5hj45hj4/", format="json")
-        self.assertEqual(r.status_code, 404)
-
-        # test old agent version
-        old_agent = baker.make_recipe("agents.online_agent", version="1.4.7")
-        url = f"{base_url}/{old_agent.agent_id}/"
-
-        data = {
-            "pk": old_agent.pk,
-            "name": "duplicati",
-        }
-
-        r = self.client.post(url, data, format="json")
-        self.assertEqual(r.status_code, 400)
-
-        agent = baker.make_recipe(
-            "agents.online_agent", version=settings.LATEST_AGENT_VER
+    def test_retired_package_install_does_not_dispatch(self, nats_cmd):
+        agent = baker.make_recipe("agents.online_agent")
+        response = self.client.post(
+            f"{base_url}/{agent.agent_id}/", {"name": "duplicati"}, format="json"
         )
-        url = f"{base_url}/{agent.agent_id}/"
-        data = {
-            "pk": agent.pk,
-            "name": "duplicati",
-        }
-        nats_cmd.return_value = "timeout"
-        r = self.client.post(url, data, format="json")
-        self.assertEqual(r.status_code, 400)
-
-        nats_cmd.reset_mock()
-        nats_cmd.return_value = "ok"
-        r = self.client.post(url, data, format="json")
-        self.assertEqual(r.status_code, 200)
-
-        self.check_not_authenticated("post", url)
+        self.assertEqual(response.status_code, 405)
+        nats_cmd.assert_not_called()
+        self.assertFalse(PendingAction.objects.filter(agent=agent).exists())
 
     @patch("agents.models.Agent.nats_cmd")
     def test_refresh_installed_software(self, nats_cmd):
@@ -177,7 +141,7 @@ class TestSoftwarePermissions(TacticalTestCase):
         self.assertEqual(len(r.data), 1)
 
     @patch("agents.models.Agent.nats_cmd")
-    def test_install_refresh_software_permissions(self, nats_cmd):
+    def test_refresh_software_permissions(self, nats_cmd):
         agent = baker.make_recipe("agents.agent")
         unauthorized_agent = baker.make_recipe("agents.agent")
         software = baker.make(  # noqa
@@ -187,41 +151,26 @@ class TestSoftwarePermissions(TacticalTestCase):
             "software.InstalledSoftware", software={}, agent=unauthorized_agent
         )
 
-        for method in ["post", "put"]:
-            if method == "post":
-                nats_cmd.return_value = "ok"
-            else:
-                nats_cmd.return_value = []
+        nats_cmd.return_value = []
+        agent_url = f"{base_url}/{agent.agent_id}/"
+        unauthorized_url = f"{base_url}/{unauthorized_agent.agent_id}/"
 
-            # test superuser access
-            self.check_authorized_superuser(method, f"{base_url}/{agent.agent_id}/")
-            self.check_authorized_superuser(
-                method, f"{base_url}/{unauthorized_agent.agent_id}/"
-            )
+        self.check_authorized_superuser("put", agent_url)
+        self.check_authorized_superuser("put", unauthorized_url)
 
-            # test user with no roles
-            user = self.create_user_with_roles([])
-            self.client.force_authenticate(user=user)
+        user = self.create_user_with_roles([])
+        self.client.force_authenticate(user=user)
+        self.check_not_authorized("put", agent_url)
+        self.check_not_authorized("put", unauthorized_url)
 
-            self.check_not_authorized(method, f"{base_url}/{agent.agent_id}/")
-            self.check_not_authorized(
-                method, f"{base_url}/{unauthorized_agent.agent_id}/"
-            )
+        user.role.can_manage_software = True
+        user.role.save()
+        self.check_authorized("put", agent_url)
+        self.check_authorized("put", unauthorized_url)
 
-            # add manage software role
-            user.role.can_manage_software = True
-            user.role.save()
-
-            self.check_authorized(method, f"{base_url}/{agent.agent_id}/")
-            self.check_authorized(method, f"{base_url}/{unauthorized_agent.agent_id}/")
-
-            # limit to specific site
-            user.role.can_view_sites.set([agent.site])
-
-            self.check_authorized(method, f"{base_url}/{agent.agent_id}/")
-            self.check_not_authorized(
-                method, f"{base_url}/{unauthorized_agent.agent_id}/"
-            )
+        user.role.can_view_sites.set([agent.site])
+        self.check_authorized("put", agent_url)
+        self.check_not_authorized("put", unauthorized_url)
 
     def test_uninstall_software(self):
         agent = baker.make_recipe("agents.agent")
