@@ -1,0 +1,213 @@
+import json
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+from accounts.models import Role, User
+from clients.models import Client, Site
+from cryptography.fernet import Fernet
+from django.utils import timezone
+from logs.models import AuditLog
+from rest_framework.test import APIRequestFactory, force_authenticate
+
+from agents.cortendesk import AddressBook, CortenDeskConfig, CortenDeskError
+from agents.cortendesk_views import CortenDeskAction, CortenDeskStatus
+from agents.models import Agent, CortenDeskLink
+
+
+@pytest.fixture
+def configuration(tmp_path, monkeypatch):
+    def configure(client_id=1, operator_id=1, **overrides):
+        path = tmp_path / "cortendesk.json"
+        path.write_text(
+            json.dumps(
+                {
+                    "origin": "https://desk.example.test",
+                    "client_api_origin": "https://desk-client.example.test",
+                    "automation_origin": "https://desk-automation.example.test:8443",
+                    "client_books": {str(client_id): 7},
+                    "operator_ids": [operator_id],
+                    "pilot_agent_ids": ["desk-pilot"],
+                    "id_server": "desk.example.test:21116",
+                    "relay_server": "desk.example.test:21117",
+                    "public_key": "public-key",
+                    "client_sha256": "a" * 64,
+                    "client_library_sha256": "b" * 64,
+                    "token": "example-server-token-for-tests",
+                    "vault_key": Fernet.generate_key().decode("ascii"),
+                    **overrides,
+                }
+            ),
+            encoding="utf-8",
+        )
+        monkeypatch.setenv("TRMM_CORTENDESK_CONFIG_FILE", str(path))
+        return CortenDeskConfig.load()
+
+    return configure
+
+
+@pytest.fixture
+def pilot(configuration):
+    client = Client.objects.create(name="Allowed client")
+    site = Site.objects.create(name="Test", client=client)
+    agent = Agent.objects.create(
+        agent_id="desk-pilot",
+        hostname="PILOT",
+        last_seen=timezone.now(),
+        site=site,
+        plat="windows",
+    )
+    role = Role.objects.create(
+        name="Technician", can_list_agents=True, can_use_mesh=True
+    )
+    role.can_view_clients.add(client)
+    operator = User.objects.create(username="operator", role=role)
+    config = configuration(client_id=client.pk, operator_id=operator.pk)
+    return agent, operator, config
+
+
+def call(agent, user, action=None):
+    factory = APIRequestFactory()
+    if action is None:
+        req = factory.get("/cortendesk/")
+        view = CortenDeskStatus.as_view()
+    else:
+        payload = {"action": action}
+        if action == "link":
+            payload["rustdesk_id"] = "Pilot123"
+        req = factory.post("/cortendesk/action/", payload, format="json")
+        view = CortenDeskAction.as_view()
+    force_authenticate(req, user=user)
+    return view(req, agent_id=agent.agent_id)
+
+
+@pytest.mark.django_db
+def test_rotation_resumes_book_sync_without_touching_the_endpoint(pilot):
+    agent, operator, config = pilot
+    rpc = AsyncMock(return_value={"status": "ok", "id": "Pilot123"})
+    with (
+        patch.object(Agent, "nats_cmd", rpc),
+        patch.object(AddressBook, "check_shared"),
+        patch.object(
+            AddressBook,
+            "sync_password",
+            side_effect=[CortenDeskError("sync failed"), None],
+        ) as sync,
+    ):
+        assert call(agent, operator, "link").status_code == 204
+        assert call(agent, operator, "rotate").status_code == 409
+        link = CortenDeskLink.objects.get(agent=agent)
+        candidate = config.vault.decrypt(bytes(link.pending_password)).decode("ascii")
+        assert link.endpoint_applied
+        assert candidate not in str(link.pending_password)
+        assert call(agent, operator).data["state"] == "sync_pending"
+        assert call(agent, operator, "reveal").status_code == 409
+        assert call(agent, operator, "retry").status_code == 204
+
+        status = call(agent, operator)
+        assert status.data["state"] == "ready"
+        assert status.data["desktop_url"] == "rustdesk://connection/new/Pilot123"
+        assert (
+            status.data["web_url"] == "https://desk.example.test/webclient?id=Pilot123"
+        )
+        assert "password" not in status.data
+        revealed = call(agent, operator, "reveal")
+        assert revealed.data == {"password": candidate}
+        assert "no-store" in revealed["Cache-Control"]
+        assert sync.call_args_list[0] == sync.call_args_list[1]
+        assert [call.args[0]["func"] for call in rpc.call_args_list] == [
+            "cortendesk_probe",
+            "cortendesk_probe",
+            "cortendesk_password",
+        ]
+        assert rpc.call_args_list[0].args[0]["payload"]["api_server"] == (
+            "https://desk-client.example.test"
+        )
+        assert all(candidate not in str(entry) for entry in AuditLog.objects.values())
+
+
+@pytest.mark.django_db
+def test_ambiguous_endpoint_timeout_reuses_the_original_candidate(pilot):
+    agent, operator, _ = pilot
+    ok = {"status": "ok", "id": "Pilot123"}
+    rpc = AsyncMock(side_effect=[ok, ok, "timeout", ok])
+    with (
+        patch.object(Agent, "nats_cmd", rpc),
+        patch.object(AddressBook, "check_shared"),
+        patch.object(AddressBook, "sync_password"),
+    ):
+        assert call(agent, operator, "link").status_code == 204
+        assert call(agent, operator, "rotate").status_code == 409
+        assert call(agent, operator).data["state"] == "apply_pending"
+        assert call(agent, operator, "retry").status_code == 204
+        assert rpc.call_args_list[2].args == rpc.call_args_list[3].args
+
+
+@pytest.mark.django_db
+def test_operator_and_client_scope_are_both_required(pilot):
+    agent, operator, _ = pilot
+    viewer = User.objects.create(username="viewer", role=operator.role)
+    stranger = User.objects.create(
+        username="stranger",
+        role=Role.objects.create(
+            name="Other technician", can_list_agents=True, can_use_mesh=True
+        ),
+    )
+    stranger.role.can_view_clients.add(Client.objects.create(name="Other client"))
+    assert call(agent, viewer).data["operator"] is False
+    assert call(agent, viewer, "link").status_code == 403
+    assert call(agent, stranger).status_code == 404
+    assert call(agent, stranger, "reveal").status_code == 404
+
+    response = CortenDeskAction.as_view()(
+        APIRequestFactory().post(
+            "/cortendesk/action/",
+            {"action": "reveal"},
+            format="json",
+            HTTP_X_API_KEY="a-valid-key-would-still-be-ignored",
+        ),
+        agent_id=agent.agent_id,
+    )
+    assert response.status_code == 401
+
+
+def test_cortendesk_uses_book_peer_id_and_preserves_existing_fields(configuration):
+    book = AddressBook(configuration(), 7)
+    with patch.object(
+        book,
+        "request",
+        side_effect=[
+            [{"id": 42, "rustdesk_id": "Pilot123"}],
+            {"id": 42, "rustdesk_id": "Pilot123", "has_password": True},
+        ],
+    ) as request:
+        book.sync_password("Pilot123", "PILOT", "example-password")
+        request.assert_called_with("PUT", "/peers/42", {"password": "example-password"})
+    with patch.object(
+        book,
+        "request",
+        side_effect=[
+            [],
+            {"id": 42, "rustdesk_id": "Pilot123", "has_password": True},
+        ],
+    ) as request:
+        book.sync_password("Pilot123", "PILOT", "example-password")
+        assert request.call_args.args[:2] == ("POST", "/peers")
+        assert request.call_args.args[2]["rustdesk_id"] == "Pilot123"
+
+
+def test_cortendesk_rejects_redirect_and_verifies_tls(configuration):
+    book = AddressBook(configuration(), 7)
+    response = MagicMock(status_code=302)
+    response.__enter__.return_value = response
+    with patch("agents.cortendesk.requests.Session") as session:
+        client = session.return_value.__enter__.return_value
+        client.request.return_value = response
+        with pytest.raises(CortenDeskError, match="HTTP 302"):
+            book.check_shared()
+        assert client.trust_env is False
+        assert client.request.call_args.args == (
+            "GET",
+            "https://desk-automation.example.test:8443/api/v1/address-books/7",
+        )
+        assert client.request.call_args.kwargs["allow_redirects"] is False
+        assert client.request.call_args.kwargs["verify"] is True
