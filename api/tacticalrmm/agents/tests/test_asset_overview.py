@@ -130,8 +130,11 @@ def test_activity_loads_older_records_with_cursor(assets):
 def test_metadata_validates_and_reads_legacy_tag(assets):
     first, _, _ = assets
     cls = GetUpdateDeleteAgent.InputSerializer
-    incomplete = cls(instance=first, data={"leased": True}, partial=True)
-    assert not incomplete.is_valid()
+    for details in ({"lease_term_months": 24}, {"lease_end_date": "2027-10-02"}):
+        incomplete = cls(
+            instance=first, data={"leased": True, **details}, partial=True
+        )
+        assert not incomplete.is_valid()
     lease = cls(
         instance=first,
         data={
@@ -146,10 +149,25 @@ def test_metadata_validates_and_reads_legacy_tag(assets):
     assert lease.is_valid(), lease.errors
     first = lease.save()
     assert first.description == "Intake"
+    indefinite = cls(
+        instance=first,
+        data={"lease_term_months": None, "lease_end_date": None},
+        partial=True,
+    )
+    assert indefinite.is_valid(), indefinite.errors
+    first = indefinite.save()
+    assert first.leased and first.lease_end_date is None and first.lease_term_months is None
+    assert cls(instance=first, data={"tag": "Still leased"}, partial=True).is_valid()
+
     release = cls(instance=first, data={"leased": False}, partial=True)
     assert release.is_valid()
     first = release.save()
+    assert not first.leased
     assert first.lease_end_date is None and first.lease_term_months is None
+
+    new_indefinite = cls(instance=first, data={"leased": True}, partial=True)
+    assert new_indefinite.is_valid(), new_indefinite.errors
+    assert new_indefinite.save().leased
 
 
 def test_only_authorized_windows_errors_are_returned(assets):

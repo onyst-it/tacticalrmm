@@ -284,9 +284,14 @@ class GetUpdateDeleteAgent(APIView):
             if leased:
                 term = attrs.get("lease_term_months", agent.lease_term_months)
                 end = attrs.get("lease_end_date", agent.lease_end_date)
-                if term is None or end is None:
+                if (term is None) != (end is None):
                     raise serializers.ValidationError(
-                        {"leased": "A lease term and end date are required."}
+                        {
+                            "leased": (
+                                "Enter both a lease term and an end date for a fixed "
+                                "lease, or clear both for an indefinite lease."
+                            )
+                        }
                     )
             elif "leased" in attrs:
                 attrs.update(lease_term_months=None, lease_end_date=None)
