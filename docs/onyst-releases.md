@@ -1,0 +1,18 @@
+# ONYST TacticalRMM release numbering
+
+Use `Major.Minor.Patch.Revision` in ONYST source tags, version displays, and signed release records. The first three fields follow the upstream version of the individual fork. The fourth starts at 1 for each upstream version and increases with each ONYST release. If a revision was signed, published, or withheld, advance to the next number. A new upstream base starts a new revision sequence.
+
+| Fork | Upstream base | ONYST version | Version source |
+| --- | --- | --- | --- |
+| TacticalRMM backend | `1.6.1` | `1.6.1.1` | `TRMM_VERSION` and `ONYST_TRMM_REVISION` in `api/tacticalrmm/tacticalrmm/settings.py` |
+| TacticalRMM dashboard | `0.101.65` | `0.101.65.1` | `version` and `onystRevision` in the dashboard's `package.json` |
+| TacticalRMM agent | `2.12.0` | `2.12.0.7` | `version` in the agent's `main.go` and the Windows package metadata |
+
+The dashboard shows the ONYST backend release next to Tactical RMM. Its tooltip shows both the upstream server version and the dashboard's own ONYST version. `GET /core/dashinfo/` exposes the application build as `onyst_trmm_version` and the upstream server version as `trmm_version`. `python manage.py get_config onystversion` prints the ONYST build. Upstream release notices and install-script compatibility use the original three-field settings. npm also uses the three-field dashboard package version.
+
+## Prepare and verify a release
+
+1. Increment each changed fork's revision from its latest ONYST source tag. Increment the backend and dashboard independently when their source changes. Record both deployed versions when shipping them together.
+2. In the agent fork, update `main.go`, `versioninfo.json`, `build/rmm.exe.manifest`, and `build/setup.iss` together. Run `go test . -run '^TestReleaseVersionMetadata$'`. When building a signed package with a linker-supplied version, use the same four-part value for the runtime, Windows resources, package name, and signed release manifest.
+3. Use `onyst-v<four-part-version>` Git tags on the individual source commits. This prefix keeps ONYST source tags outside the inherited upstream `v*` publish patterns. Record the exact artifacts, hashes, and destinations separately in the deployment runbook. A source tag is independent of signing and rollout.
+4. Before promoting an agent release, verify its signature, the version reported by the executable, and a pilot check-in. Windows Installer compares three ProductVersion fields. Use the existing signed native updater for a revision-only upgrade. [Windows Installer ProductVersion](https://learn.microsoft.com/en-us/windows/win32/msi/productversion)

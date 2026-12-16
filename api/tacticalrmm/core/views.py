@@ -137,6 +137,7 @@ def dashboard_info(request):
     return Response(
         {
             "trmm_version": settings.TRMM_VERSION,
+            "onyst_trmm_version": settings.ONYST_TRMM_VERSION,
             "latest_trmm_ver": get_latest_trmm_ver(),
             "dark_mode": request.user.dark_mode,
             "show_community_scripts": request.user.show_community_scripts,

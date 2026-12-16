@@ -21,6 +21,8 @@ class Command(BaseCommand):
                 self.stdout.write(get_root_domain(settings.ALLOWED_HOSTS[0]))
             case "version":
                 self.stdout.write(settings.TRMM_VERSION)
+            case "onystversion":
+                self.stdout.write(settings.ONYST_TRMM_VERSION)
             case "webversion":
                 self.stdout.write(settings.WEB_VERSION)
             case "meshver":

@@ -4,8 +4,7 @@ from unittest.mock import patch
 import requests
 from channels.db import database_sync_to_async
 from channels.testing import WebsocketCommunicator
-
-# from django.conf import settings
+from django.conf import settings
 from django.core.management import call_command
 from django.test import override_settings
 from model_bakery import baker
@@ -91,6 +90,8 @@ class TestCoreTasks(TacticalTestCase):
         url = "/core/dashinfo/"
         r = self.client.get(url)
         self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.data["trmm_version"], settings.TRMM_VERSION)
+        self.assertEqual(r.data["onyst_trmm_version"], settings.ONYST_TRMM_VERSION)
 
         self.check_not_authenticated("get", url)
 
