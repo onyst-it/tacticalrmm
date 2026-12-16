@@ -1249,17 +1249,32 @@ class AssetActivity(models.Model):
     class Kind(models.TextChoices):
         INSTALLED = "installed", "Installed"
         UNINSTALLED = "uninstalled", "Uninstalled"
+        ERROR = "error", "Endpoint error"
+        DISK = "disk", "Disk space alert"
+        UPDATE = "update", "Windows update"
 
     agent = models.ForeignKey(Agent, on_delete=models.CASCADE)
     occurred_at = models.DateTimeField()
     kind = models.CharField(max_length=16, choices=Kind.choices)
     title = models.CharField(max_length=255)
     version = models.CharField(max_length=100, blank=True)
+    message = models.CharField(max_length=480, blank=True)
+    resolved = models.BooleanField(default=False)
+    source_key = models.CharField(max_length=80, null=True, blank=True)
 
     class Meta:
         indexes = [
             models.Index(
                 fields=["agent", "-id"], name="asset_activity_agent_latest"
+            ),
+            models.Index(
+                fields=["agent", "-occurred_at", "-id"],
+                name="asset_activity_timeline",
+            ),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["agent", "source_key"], name="asset_activity_source_unique"
             ),
         ]
 

@@ -9,9 +9,11 @@ from django.utils import timezone
 from rest_framework.test import APIRequestFactory, force_authenticate
 from software.inventory import record_software_inventory
 
+from agents.activity_archive import archive_endpoint_errors
 from agents.asset_views import Activity, EndpointErrors, LiveStatus
 from agents.models import Agent, AssetActivity
 from agents.views import GetUpdateDeleteAgent
+from winupdate.models import WinUpdate
 
 pytestmark = pytest.mark.django_db
 
@@ -184,3 +186,91 @@ def test_only_authorized_windows_errors_are_returned(assets):
         EndpointErrors.as_view()(req, agent_id=first.agent_id).data["state"]
         == "offline"
     )
+
+
+def test_full_activity_pages_offline_and_respects_retention_and_permissions(assets):
+    first, second, user = assets
+    factory = APIRequestFactory()
+    now = timezone.now()
+    date = now - timedelta(days=250)
+    AssetActivity.objects.bulk_create(
+        AssetActivity(
+            agent=first,
+            occurred_at=date,
+            kind=AssetActivity.Kind.ERROR,
+            title=f"Windows error {index}",
+        )
+        for index in range(27)
+    )
+    AssetActivity.objects.create(
+        agent=first,
+        occurred_at=now - timedelta(days=366),
+        kind=AssetActivity.Kind.ERROR,
+        title="Outside the one-year window",
+    )
+    AssetActivity.objects.create(
+        agent=second,
+        occurred_at=date,
+        kind=AssetActivity.Kind.ERROR,
+        title="Different client",
+    )
+    first.last_seen = now - timedelta(days=2)
+    first.save(update_fields=["last_seen"])
+
+    def read(path="/agents/asset/activity/?days=365&kind=error"):
+        req = factory.get(path)
+        force_authenticate(req, user=user)
+        return Activity.as_view()(req, agent_id=first.agent_id)
+
+    first_page = read().data
+    second_page = read(first_page["next"]).data
+    assert len(first_page["results"]) == 25
+    assert len(second_page["results"]) == 2
+    ids = [item["id"] for item in first_page["results"] + second_page["results"]]
+    assert ids == sorted(set(ids), reverse=True)
+    assert second_page["next"] is None
+    assert read("/agents/asset/activity/?days=30&kind=error").data["results"] == []
+    assert read("/agents/asset/activity/?days=366&kind=error").status_code == 400
+
+    user.role.can_view_eventlogs = False
+    user.role.save(update_fields=["can_view_eventlogs"])
+    assert read().data["results"] == []
+
+
+def test_collection_deduplicates_repeated_reads_and_parses_agent_time(assets):
+    agent, _, _ = assets
+    now = timezone.now().replace(microsecond=0)
+    message = {
+        "eventType": "ERROR",
+        "eventID": 51,
+        "uid": 2,
+        "source": "Disk",
+        "time": now.strftime("%Y-%m-%d %H:%M:%S %z UTC"),
+        "message": "Disk I/O error",
+    }
+    second = {**message, "uid": 3}
+    with patch(
+        "agents.activity_archive.read_endpoint_errors",
+        new=AsyncMock(
+            side_effect=[
+                [[message, second], []],
+                [[{**message, "uid": 6}, {**second, "uid": 7}], []],
+            ]
+        ),
+    ):
+        assert archive_endpoint_errors(agent) == 2
+        assert archive_endpoint_errors(agent) == 2
+    events = AssetActivity.objects.filter(agent=agent, kind=AssetActivity.Kind.ERROR)
+    assert events.count() == 2
+    assert set(events.values_list("occurred_at", flat=True)) == {now}
+
+
+def test_installed_update_remains_after_source_is_replaced(assets):
+    agent, _, _ = assets
+    update = WinUpdate.objects.create(
+        agent=agent, title="Security update", installed=True, date_installed=timezone.now()
+    )
+    update.save(update_fields=["date_installed"])
+    update.delete()
+    retained = AssetActivity.objects.get(agent=agent, kind=AssetActivity.Kind.UPDATE)
+    assert retained.title == "Security update"

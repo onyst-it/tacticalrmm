@@ -1,21 +1,30 @@
 import asyncio
-from datetime import datetime
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from datetime import timedelta
 
 from alerts.models import Alert
+from django.core import signing
 from django.core.cache import cache
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from rest_framework import serializers
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.pagination import CursorPagination
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.utils.urls import replace_query_param
 from rest_framework.views import APIView
 from tacticalrmm.constants import AGENT_STATUS_ONLINE, AgentPlat, CheckType
 from tacticalrmm.permissions import _has_perm
 from winupdate.models import WinUpdate
 
+from .activity_archive import (
+    ACTIVITY_RETENTION_DAYS,
+    EVENT_LOGS,
+    normalize_endpoint_errors,
+    read_endpoint_errors as _read_events,
+)
 from .models import Agent, AssetActivity
 from .permissions import AgentPerms, EvtLogPerms
 
@@ -71,8 +80,13 @@ class Activity(APIView):
             Agent.objects.filter_by_role(request.user).only("pk"),
             agent_id=agent_id,
         )
+        if "days" in request.query_params:
+            return _activity_archive(request, agent)
         pager = AssetActivityPagination()
-        software = AssetActivity.objects.filter(agent=agent)
+        software = AssetActivity.objects.filter(
+            agent=agent,
+            kind__in=(AssetActivity.Kind.INSTALLED, AssetActivity.Kind.UNINSTALLED),
+        )
         if not _has_perm(request, "can_list_software"):
             software = software.none()
         events = software.values("id", "kind", "occurred_at", "title", "version")
@@ -82,6 +96,65 @@ class Activity(APIView):
         if not request.query_params.get("cursor"):
             response.data["observations"] = _recent_observations(request, agent)
         return response
+
+
+class ArchiveQuery(serializers.Serializer):
+    days = serializers.IntegerField(min_value=1, max_value=ACTIVITY_RETENTION_DAYS)
+    kind = serializers.ChoiceField(
+        choices=["all", *AssetActivity.Kind.values], default="all"
+    )
+    cursor = serializers.CharField(required=False, max_length=512)
+
+
+def _activity_archive(request, agent):
+    query = ArchiveQuery(data=request.query_params)
+    query.is_valid(raise_exception=True)
+    days = query.validated_data["days"]
+    kind = query.validated_data["kind"]
+    salt = f"asset-activity:{agent.pk}:{days}:{kind}"
+    scope = {
+        AssetActivity.Kind.INSTALLED: "can_list_software",
+        AssetActivity.Kind.UNINSTALLED: "can_list_software",
+        AssetActivity.Kind.ERROR: "can_view_eventlogs",
+        AssetActivity.Kind.DISK: "can_list_alerts",
+        AssetActivity.Kind.UPDATE: "can_manage_winupdates",
+    }
+    allowed = [
+        category
+        for category, permission in scope.items()
+        if (kind == "all" or kind == category) and _has_perm(request, permission)
+    ]
+    cutoff = timezone.now() - timedelta(days=days)
+    events = AssetActivity.objects.filter(agent=agent, kind__in=allowed)
+    if cursor := query.validated_data.get("cursor"):
+        try:
+            cutoff_text, timestamp, pk = signing.loads(cursor, salt=salt)
+            cutoff = parse_datetime(cutoff_text)
+            date = parse_datetime(timestamp)
+        except signing.BadSignature as exc:
+            raise ValidationError({"cursor": "Invalid activity cursor."}) from exc
+        events = events.filter(
+            Q(occurred_at__lt=date) | Q(occurred_at=date, id__lt=pk)
+        )
+
+    page_size = AssetActivityPagination.page_size
+    rows = list(
+        events.filter(occurred_at__gte=cutoff)
+        .order_by("-occurred_at", "-id")
+        .values("id", "kind", "occurred_at", "title", "version", "message", "resolved")[
+            : page_size + 1
+        ]
+    )
+    next_url = None
+    if len(rows) > page_size:
+        rows.pop()
+        last = rows[-1]
+        token = signing.dumps(
+            (cutoff.isoformat(), last["occurred_at"].isoformat(), last["id"]),
+            salt=salt,
+        )
+        next_url = replace_query_param(request.build_absolute_uri(), "cursor", token)
+    return Response({"results": rows, "next": next_url})
 
 
 def _recent_observations(request, agent):
@@ -129,37 +202,6 @@ def _recent_observations(request, agent):
     return events
 
 
-def _event_time(value, agent_timezone):
-    if not isinstance(value, str):
-        return None
-    try:
-        parsed = parse_datetime(value)
-        if parsed is None:
-            parsed = datetime.strptime(value, "%a %b %d %H:%M:%S %Y")
-        if parsed.tzinfo is None:
-            return parsed.replace(tzinfo=ZoneInfo(agent_timezone))
-        return parsed
-    except (ValueError, ZoneInfoNotFoundError):
-        return None
-
-
-async def _read_events(agent):
-    return await asyncio.gather(
-        *(
-            agent.nats_cmd(
-                {
-                    "func": "eventlog",
-                    "timeout": 15,
-                    "payload": {"logname": name, "days": "1"},
-                },
-                timeout=17,
-            )
-            for name in ("Application", "System")
-        ),
-        return_exceptions=True,
-    )
-
-
 class EndpointErrors(APIView):
     permission_classes = (IsAuthenticated, AgentPerms, EvtLogPerms)
 
@@ -171,52 +213,28 @@ class EndpointErrors(APIView):
         if agent.plat != AgentPlat.WINDOWS:
             return Response({"events": [], "state": "unsupported"})
 
-        cache_key = f"asset-endpoint-errors:v1:{agent.pk}"
+        cache_key = f"asset-endpoint-errors:v2:{agent.pk}"
         cached = cache.get(cache_key)
         if cached is not None:
             return Response(cached)
         if agent.status != AGENT_STATUS_ONLINE:
             return Response({"events": [], "state": "offline"})
-        if not cache.add(f"{cache_key}:fetch", True, timeout=20):
+        if not cache.add(f"{cache_key}:fetch", True, timeout=28):
             return Response({"events": [], "state": "collecting"})
 
         events = []
         missing = 0
         agent_timezone = agent.timezone
         for name, batch in zip(
-            ("Application", "System"), asyncio.run(_read_events(agent))
+            EVENT_LOGS, asyncio.run(_read_events(agent)), strict=True
         ):
             if not isinstance(batch, list):
                 missing += 1
                 continue
-            batch_errors = (
-                entry
-                for entry in batch
-                if isinstance(entry, dict)
-                and str(entry.get("eventType", "")).upper() in {"ERROR", "CRITICAL"}
-            )
-            for entry in sorted(
-                batch_errors,
-                key=lambda item: str(item.get("record") or "").zfill(24),
-                reverse=True,
-            )[:50]:
-                events.append(
-                    {
-                        "id": f"{name}:{str(entry.get('record'))[:32]}",
-                        "kind": "error",
-                        "occurred_at": _event_time(entry.get("time"), agent_timezone),
-                        "reported_time": str(entry.get("time") or "")[:100],
-                        "title": str(entry.get("source") or name)[:255],
-                        "version": str(entry.get("eventID") or "")[:32],
-                        "message": str(entry.get("message") or "")[:480],
-                    }
-                )
-        events.sort(
-            key=lambda item: (
-                item["occurred_at"].timestamp() if item["occurred_at"] else 0
-            ),
-            reverse=True,
-        )
+            for event in normalize_endpoint_errors(name, batch, agent_timezone):
+                event["id"] = event.pop("source_key")
+                events.append(event)
+        events.sort(key=lambda item: item["occurred_at"], reverse=True)
         response = {
             "events": events[:50],
             "state": "unavailable"

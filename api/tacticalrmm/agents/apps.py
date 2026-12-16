@@ -6,4 +6,4 @@ class AgentsConfig(AppConfig):
 
     def ready(self) -> None:
         # Register file-transfer system checks.
-        from . import checks  # noqa: F401
+        from . import activity_signals, checks  # noqa: F401

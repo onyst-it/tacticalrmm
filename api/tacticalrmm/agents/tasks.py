@@ -8,6 +8,7 @@ from django.core.management import call_command
 from django.db import transaction
 from django.utils import timezone as djangotime
 
+from agents.activity_archive import archive_endpoint_errors
 from agents.models import Agent
 from core.utils import get_core_settings
 from logs.models import DebugLog
@@ -16,7 +17,9 @@ from tacticalrmm.celery import app
 from tacticalrmm.constants import (
     AGENT_DEFER,
     AGENT_OUTAGES_LOCK,
+    AGENT_STATUS_ONLINE,
     AGENT_STATUS_OVERDUE,
+    AgentPlat,
     FILE_TRANSFER_IDLE_EXPIRE_MINUTES,
     FILE_TRANSFER_SESSION_RETENTION_HOURS,
     CheckStatus,
@@ -30,6 +33,40 @@ from tacticalrmm.utils import redis_lock
 
 if TYPE_CHECKING:
     from django.db.models.query import QuerySet
+
+
+@app.task(bind=True, ignore_result=True)
+def archive_recent_windows_activity(self, agent_pk: int) -> None:
+    with redis_lock(f"asset-activity:collect:{agent_pk}", self.app.oid) as acquired:
+        if not acquired:
+            return
+        agent = Agent.objects.filter(pk=agent_pk, plat=AgentPlat.WINDOWS).first()
+        if agent is not None and agent.status == AGENT_STATUS_ONLINE:
+            logs_read = archive_endpoint_errors(agent)
+            if logs_read < 2:
+                logger.warning(
+                    "Archived %s of 2 Windows activity logs for agent %s",
+                    logs_read,
+                    agent_pk,
+                )
+
+
+@app.task(ignore_result=True)
+def schedule_windows_activity_collection() -> None:
+    windows_agents = (
+        Agent.objects.filter(plat=AgentPlat.WINDOWS, last_seen__isnull=False)
+        .only("pk", "last_seen", "offline_time", "overdue_time")
+        .order_by("pk")
+    )
+    online = (
+        agent
+        for agent in windows_agents.iterator()
+        if agent.status == AGENT_STATUS_ONLINE
+    )
+    for position, agent in enumerate(online):
+        archive_recent_windows_activity.apply_async(
+            args=(agent.pk,), countdown=min(position * 4, 2400), expires=3300
+        )
 
 
 @app.task

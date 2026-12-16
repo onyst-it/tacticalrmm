@@ -49,6 +49,10 @@ app.conf.beat_schedule = {
         "task": "autotasks.tasks.remove_orphaned_win_tasks",
         "schedule": crontab(minute=50, hour="*/2"),
     },
+    "archive-windows-activity": {
+        "task": "agents.tasks.schedule_windows_activity_collection",
+        "schedule": crontab(minute=23, hour="*"),
+    },
     "agent-outages-task": {
         "task": "agents.tasks.agent_outages_task",
         "schedule": timedelta(seconds=150.0),
