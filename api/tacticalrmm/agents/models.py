@@ -1287,6 +1287,17 @@ class AssetActivity(models.Model):
         ]
 
 
+class CortenDeskLink(models.Model):
+    agent = models.OneToOneField(Agent, on_delete=models.CASCADE)
+    rustdesk_id = models.CharField(max_length=32, unique=True)
+    origin = models.URLField()
+    client_id = models.PositiveIntegerField()
+    book_id = models.PositiveIntegerField()
+    password = models.BinaryField(default=bytes, editable=False)
+    pending_password = models.BinaryField(default=bytes, editable=False)
+    endpoint_applied = models.BooleanField(default=False)
+
+
 class AgentCustomField(models.Model):
     objects = PermissionQuerySet.as_manager()
 

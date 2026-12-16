@@ -1,10 +1,11 @@
+from django.db import transaction
 from django.urls import path
 
 from autotasks.views import GetAddAutoTasks
 from checks.views import GetAddChecks
 from logs.views import PendingActions
 
-from . import asset_views, views
+from . import asset_views, cortendesk_views, views
 
 urlpatterns = [
     # agent views
@@ -12,6 +13,11 @@ urlpatterns = [
     path("live-status/", asset_views.LiveStatus.as_view()),
     path("<agent:agent_id>/activity/", asset_views.Activity.as_view()),
     path("<agent:agent_id>/asset-errors/", asset_views.EndpointErrors.as_view()),
+    path("<agent:agent_id>/cortendesk/", cortendesk_views.CortenDeskStatus.as_view()),
+    path(
+        "<agent:agent_id>/cortendesk/action/",
+        transaction.non_atomic_requests(cortendesk_views.CortenDeskAction.as_view()),
+    ),
     path("<agent:agent_id>/", views.GetUpdateDeleteAgent.as_view()),
     path("<agent:agent_id>/cmd/", views.send_raw_cmd),
     path("<agent:agent_id>/runscript/", views.run_script),
