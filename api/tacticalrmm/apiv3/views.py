@@ -67,9 +67,6 @@ class CheckIn(APIView):
             Agent.objects.defer(*AGENT_DEFER),
             user=request.user,
         )
-        if not agent.choco_installed:
-            asyncio.run(agent.nats_cmd({"func": "installchoco"}, wait=False))
-
         asyncio.run(agent.nats_cmd({"func": "getwinupdates"}, wait=False))
         return Response("ok")
 
