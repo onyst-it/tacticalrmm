@@ -35,7 +35,7 @@ from core.utils import (
     get_meshagent_url,
 )
 from logs.models import DebugLog
-from software.models import InstalledSoftware
+from software.inventory import record_software_inventory
 from tacticalrmm.constants import (
     AGENT_DEFER,
     TRMM_MAX_REQUEST_SIZE,
@@ -641,12 +641,8 @@ class Software(APIView):
     def post(self, request):
         agent = get_object_or_404(Agent, user=request.user)
         sw = request.data["software"]
-        if not InstalledSoftware.objects.filter(agent=agent).exists():
-            InstalledSoftware(agent=agent, software=sw).save()
-        else:
-            s = agent.installedsoftware_set.first()  # type: ignore
-            s.software = sw
-            s.save(update_fields=["software"])
+        if not record_software_inventory(agent, sw):
+            return notify_error("Invalid software inventory")
 
         return Response("ok")
 

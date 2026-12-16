@@ -12,6 +12,7 @@ from logs.models import AuditLog, PendingAction
 from tacticalrmm.constants import AgentHistoryType, PAAction
 from tacticalrmm.helpers import notify_error
 
+from .inventory import record_software_inventory
 from .models import ChocoSoftware, InstalledSoftware
 from .permissions import SoftwarePerms, UninstallSoftwarePerms
 from .serializers import InstalledSoftwareSerializer
@@ -82,12 +83,8 @@ class GetSoftware(APIView):
         if r in ("timeout", "natsdown"):
             return notify_error("Unable to contact the agent")
 
-        if not InstalledSoftware.objects.filter(agent=agent).exists():
-            InstalledSoftware(agent=agent, software=r).save()
-        else:
-            s = agent.installedsoftware_set.first()  # type: ignore
-            s.software = r
-            s.save(update_fields=["software"])
+        if not record_software_inventory(agent, r):
+            return notify_error("Invalid software inventory")
 
         return Response("ok")
 

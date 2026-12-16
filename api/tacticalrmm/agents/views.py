@@ -266,8 +266,33 @@ class GetUpdateDeleteAgent(APIView):
     permission_classes = [IsAuthenticated, AgentPerms]
 
     class InputSerializer(serializers.ModelSerializer):
+        lease_term_months = serializers.IntegerField(
+            min_value=1, max_value=32767, required=False, allow_null=True
+        )
+
+        tag = serializers.CharField(
+            source="description",
+            max_length=255,
+            required=False,
+            allow_blank=True,
+            allow_null=True,
+        )
+
         def validate(self, attrs):
             agent = self.instance
+            leased = attrs.get("leased", agent.leased)
+            if leased:
+                term = attrs.get("lease_term_months", agent.lease_term_months)
+                end = attrs.get("lease_end_date", agent.lease_end_date)
+                if term is None or end is None:
+                    raise serializers.ValidationError(
+                        {"leased": "A lease term and end date are required."}
+                    )
+            elif "leased" in attrs:
+                attrs.update(lease_term_months=None, lease_end_date=None)
+            elif attrs.get("lease_term_months") or attrs.get("lease_end_date"):
+                raise serializers.ValidationError({"leased": "Mark the asset as leased first."})
+
             shell = attrs.get("default_shell", getattr(agent, "default_shell", None))
             custom = attrs.get(
                 "default_shell_custom", getattr(agent, "default_shell_custom", "")
@@ -321,6 +346,11 @@ class GetUpdateDeleteAgent(APIView):
                 "block_policy_inheritance",  # TODO separate this
                 "monitoring_type",
                 "description",
+                "tag",
+                "warranty_expiration",
+                "leased",
+                "lease_term_months",
+                "lease_end_date",
                 "overdue_email_alert",
                 "overdue_text_alert",
                 "overdue_dashboard_alert",

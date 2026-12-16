@@ -4,11 +4,14 @@ from autotasks.views import GetAddAutoTasks
 from checks.views import GetAddChecks
 from logs.views import PendingActions
 
-from . import views
+from . import asset_views, views
 
 urlpatterns = [
     # agent views
     path("", views.GetAgents.as_view()),
+    path("live-status/", asset_views.LiveStatus.as_view()),
+    path("<agent:agent_id>/activity/", asset_views.Activity.as_view()),
+    path("<agent:agent_id>/asset-errors/", asset_views.EndpointErrors.as_view()),
     path("<agent:agent_id>/", views.GetUpdateDeleteAgent.as_view()),
     path("<agent:agent_id>/cmd/", views.send_raw_cmd),
     path("<agent:agent_id>/runscript/", views.run_script),

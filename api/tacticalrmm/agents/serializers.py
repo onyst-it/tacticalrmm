@@ -36,6 +36,7 @@ class AgentCustomFieldSerializer(serializers.ModelSerializer):
 
 
 class AgentSerializer(serializers.ModelSerializer):
+    tag = serializers.ReadOnlyField(source="description")
     winupdatepolicy = WinUpdatePolicySerializer(many=True, read_only=True)
     status = serializers.ReadOnlyField()
     cpu_model = serializers.ReadOnlyField()
@@ -92,6 +93,7 @@ class AgentSerializer(serializers.ModelSerializer):
 
 
 class AgentTableSerializer(serializers.ModelSerializer):
+    tag = serializers.ReadOnlyField(source="description")
     status = serializers.ReadOnlyField()
     checks = serializers.SerializerMethodField()
     client_name = serializers.ReadOnlyField(source="site.client.name")
@@ -161,6 +163,11 @@ class AgentTableSerializer(serializers.ModelSerializer):
             "client_name",
             "monitoring_type",
             "description",
+            "tag",
+            "warranty_expiration",
+            "leased",
+            "lease_term_months",
+            "lease_end_date",
             "needs_reboot",
             "battery_status",
             "pending_actions_count",

@@ -101,6 +101,10 @@ class Agent(BaseAuditModel):
         max_length=30, choices=AgentMonType.choices, default=AgentMonType.SERVER
     )
     description = models.CharField(null=True, blank=True, max_length=255)
+    warranty_expiration = models.DateField(null=True, blank=True)
+    leased = models.BooleanField(default=False)
+    lease_term_months = models.PositiveSmallIntegerField(null=True, blank=True)
+    lease_end_date = models.DateField(null=True, blank=True)
     mesh_node_id = models.CharField(null=True, blank=True, max_length=255)
     battery_status = models.JSONField(null=True, blank=True, editable=False)
     overdue_email_alert = models.BooleanField(default=False)
@@ -1238,6 +1242,25 @@ class Note(models.Model):
 
     def __str__(self) -> str:
         return self.agent.hostname
+
+
+class AssetActivity(models.Model):
+    class Kind(models.TextChoices):
+        INSTALLED = "installed", "Installed"
+        UNINSTALLED = "uninstalled", "Uninstalled"
+
+    agent = models.ForeignKey(Agent, on_delete=models.CASCADE)
+    occurred_at = models.DateTimeField()
+    kind = models.CharField(max_length=16, choices=Kind.choices)
+    title = models.CharField(max_length=255)
+    version = models.CharField(max_length=100, blank=True)
+
+    class Meta:
+        indexes = [
+            models.Index(
+                fields=["agent", "-id"], name="asset_activity_agent_latest"
+            ),
+        ]
 
 
 class AgentCustomField(models.Model):
