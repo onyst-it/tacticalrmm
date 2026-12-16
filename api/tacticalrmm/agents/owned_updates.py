@@ -11,6 +11,7 @@ from packaging.version import InvalidVersion, Version
 RELEASE_ROOT = "https://rmm.onyst.it/downloads/agent-releases"
 LOCAL_RELEASE_ROOT = "https://rmm.onyst.it:18443/downloads/agent-releases"
 RELEASE_VERSION = re.compile(r"(?:0|[1-9][0-9]*)(?:[.](?:0|[1-9][0-9]*)){3}")
+RECOVERY_MIN_VERSION = Version("2.12.0.9")
 SUPPORTED = {
     "windows": frozenset({"amd64", "386"}),
     "linux": frozenset({"amd64", "arm64", "386", "arm"}),
@@ -40,15 +41,18 @@ def owned_update_payload(agent_id, platform, arch, current, release=None):
     version = release.get("version")
     if not isinstance(version, str) or not RELEASE_VERSION.fullmatch(version):
         return None
+    if not isinstance(current, str) or not RELEASE_VERSION.fullmatch(current):
+        return None
     try:
-        if Version(current) >= Version(version):
+        installed = Version(current)
+        if installed < RECOVERY_MIN_VERSION or installed >= Version(version):
             return None
     except (InvalidVersion, TypeError):
         return None
     if arch not in SUPPORTED.get(platform, ()):
         return None
 
-    suffix = "-ota.exe" if platform == "windows" else ""
+    suffix = ".exe" if platform == "windows" else ""
     filename = f"tacticalagent-v{version}-{platform}-{arch}{suffix}"
     digests = release.get("sha256")
     digest = digests.get(filename) if isinstance(digests, dict) else None

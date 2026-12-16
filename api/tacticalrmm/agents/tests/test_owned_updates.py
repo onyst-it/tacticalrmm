@@ -20,9 +20,9 @@ class TestOwnedReleaseVersioning(SimpleTestCase):
 
     def test_policy_preserves_pins_and_platform_filenames_on_consolidation(self):
         digest = "a" * 64
-        for target in ("2.12.0.7", "2.12.1.0"):
+        for target in ("2.12.0.10", "2.12.1.0"):
             for platform, arch, suffix in (
-                ("windows", "amd64", "-ota.exe"),
+                ("windows", "amd64", ".exe"),
                 ("linux", "amd64", ""),
                 ("darwin", "arm64", ""),
             ):
@@ -34,14 +34,17 @@ class TestOwnedReleaseVersioning(SimpleTestCase):
                         "sha256": {name: digest},
                     }
                     result = owned_update_payload(
-                        "pilot", platform, arch, "2.12.0.6", release
+                        "pilot", platform, arch, "2.12.0.9", release
                     )
                     self.assertEqual(result["version"], target)
                     self.assertEqual(result["inno"], name)
                     self.assertEqual(result["sha256"], digest)
                     self.assertTrue(result["url"].endswith(f"/{target}/{name}"))
                     self.assertIsNone(
-                        owned_update_payload("other", platform, arch, "2.12.0.6", release)
+                        owned_update_payload("other", platform, arch, "2.12.0.9", release)
+                    )
+                    self.assertIsNone(
+                        owned_update_payload("pilot", platform, arch, "2.12.0.8", release)
                     )
                     equivalent = "2.12.1" if target.endswith(".0") else target
                     self.assertIsNone(
@@ -52,7 +55,7 @@ class TestOwnedReleaseVersioning(SimpleTestCase):
                     )
                     release["sha256"] = {}
                     self.assertIsNone(
-                        owned_update_payload("pilot", platform, arch, "2.12.0.6", release)
+                        owned_update_payload("pilot", platform, arch, "2.12.0.9", release)
                     )
 
     @override_settings(LATEST_AGENT_VER="2.12.1.0", ONYST_AGENT_UPDATE_POLICY_FILE=None)
