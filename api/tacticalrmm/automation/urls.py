@@ -4,8 +4,10 @@ from autotasks.views import GetAddAutoTasks
 from checks.views import GetAddChecks
 
 from . import views
+from .cortendesk import CortenDeskDeploymentSettings
 
 urlpatterns = [
+    path("cortendesk/", CortenDeskDeploymentSettings.as_view()),
     path("policies/", views.GetAddPolicies.as_view()),
     path("policies/<int:pk>/related/", views.GetRelated.as_view()),
     path("policies/overview/", views.OverviewPolicy.as_view()),

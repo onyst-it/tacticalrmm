@@ -1,8 +1,11 @@
 from django.urls import path
 
+from automation.cortendesk import CortenDeskAgentPolicy
+
 from . import file_transfer_views, views
 
 urlpatterns = [
+    path("cortendesk-policy/", CortenDeskAgentPolicy.as_view()),
     path(
         "file-transfers/<uuid:session_id>/next-chunk/",
         file_transfer_views.FileTransferNextChunk.as_view(),

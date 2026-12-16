@@ -382,3 +382,16 @@ class Policy(BaseAuditModel):
             + script_checks
             + eventlog_checks
         )
+
+
+class CortenDeskDeployment(models.Model):
+    enabled = models.BooleanField(default=False)
+    network = models.JSONField(default=dict)
+    policies = models.ManyToManyField(Policy, blank=True)
+
+
+class CortenDeskDeploymentResult(models.Model):
+    agent = models.OneToOneField(Agent, on_delete=models.CASCADE)
+    revision = models.CharField(max_length=64)
+    state = models.CharField(max_length=32)
+    reported_at = models.DateTimeField(auto_now=True)

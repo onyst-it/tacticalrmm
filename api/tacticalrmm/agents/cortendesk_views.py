@@ -11,6 +11,7 @@ from rest_framework.permissions import BasePermission, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from automation.cortendesk import dashboard_network
 from logs.models import AuditLog
 from tacticalrmm.constants import (
     AGENT_STATUS_ONLINE,
@@ -65,7 +66,7 @@ class CortenDeskView(APIView):
 
     def config(self):
         try:
-            return CortenDeskConfig.load(), None
+            return CortenDeskConfig.load(dashboard_network()), None
         except CortenDeskError as exc:
             return None, Response({"detail": str(exc)}, status=503)
 
@@ -113,6 +114,7 @@ class CortenDeskStatus(CortenDeskView):
             {
                 **result,
                 "state": state,
+                "allow_cli_password_rotation": config.allow_cli_password_rotation,
                 "rustdesk_id": link.rustdesk_id,
                 "desktop_url": f"rustdesk://connection/new/{link.rustdesk_id}",
                 "web_url": f"{config.origin}/webclient?{urlencode({'id': link.rustdesk_id})}",
@@ -162,6 +164,8 @@ class CortenDeskAction(CortenDeskView):
     def rpc(self, agent, config, expected_id="", password=""):
         if agent.status != AGENT_STATUS_ONLINE:
             raise CortenDeskError("The Windows agent must be online.")
+        if password and not config.allow_cli_password_rotation:
+            raise CortenDeskError("Stock CLI password rotation is disabled.")
         data = {
             "func": "cortendesk_password" if password else "cortendesk_probe",
             "payload": {
@@ -172,9 +176,12 @@ class CortenDeskAction(CortenDeskView):
                 "api_server": config.client_api_origin,
                 "public_key": config.public_key,
                 "expected_id": expected_id,
-                "password": password,
             },
         }
+        if password:
+            data["payload"].update(
+                password=password, allow_cli_password_rotation="true"
+            )
         result = asyncio.run(agent.nats_cmd(data, timeout=16))
         if not isinstance(result, dict):
             raise CortenDeskError(
@@ -188,10 +195,10 @@ class CortenDeskAction(CortenDeskView):
             raise CortenDeskError(
                 "The installed RustDesk executable does not match the approved build."
             )
-        if result.get("status") == "rotation_unsupported":
-            raise CortenDeskError(
-                "The approved RustDesk build did not confirm standard-input password support."
-            )
+        if result.get("status") == "rotation_disabled":
+            raise CortenDeskError("Stock CLI password rotation is disabled.")
+        if result.get("status") == "apply_unconfirmed":
+            raise CortenDeskError("RustDesk did not acknowledge the password change.")
         rustdesk_id = result.get("id")
         if (
             result.get("status") != "ok"
@@ -272,21 +279,26 @@ class CortenDeskAction(CortenDeskView):
 
     @sensitive_variables()
     def rotate(self, request, agent, config, scope, *, retry):
+        if not retry and not config.allow_cli_password_rotation:
+            raise CortenDeskError("Stock CLI password rotation is disabled.")
         book = AddressBook(config, scope[2])
-        # Check the book before preparing any endpoint mutation.
-        book.check_shared()
         with transaction.atomic():
             target, link = self.lock_link(request, agent, config, scope)
             if not retry:
                 if link.pending_password:
                     raise CortenDeskError("Retry the pending RustDesk rotation first.")
+                book.check_shared()
                 self.rpc(target, config, expected_id=link.rustdesk_id)
                 link.pending_password = config.vault.encrypt(
                     secrets.token_urlsafe(24).encode("ascii")
                 )
                 link.save(update_fields=["pending_password"])
-            elif not link.pending_password:
-                raise CortenDeskError("There is no pending RustDesk rotation.")
+            else:
+                if not link.pending_password:
+                    raise CortenDeskError("There is no pending RustDesk rotation.")
+                if not link.endpoint_applied and not config.allow_cli_password_rotation:
+                    raise CortenDeskError("Stock CLI password rotation is disabled.")
+                book.check_shared()
             pending = bytes(link.pending_password)
             _audit(
                 request,

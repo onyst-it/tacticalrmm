@@ -33,14 +33,17 @@ class CortenDeskConfig:
     token: str = field(repr=False)
     vault: Fernet = field(repr=False)
     pilot_agent_ids: frozenset[str]
+    allow_cli_password_rotation: bool = False
 
     @classmethod
-    def load(cls):
+    def load(cls, network=None):
         path = os.environ.get("TRMM_CORTENDESK_CONFIG_FILE")
         if not path:
             return None
         try:
             raw = json.loads(Path(path).read_text(encoding="utf-8"))
+            if network:
+                raw.update(network)
             origin = cls.https_origin(raw["origin"])
             client_api_origin = cls.https_origin(raw.get("client_api_origin", origin))
             automation_origin = cls.https_origin(raw.get("automation_origin", origin))
@@ -76,6 +79,9 @@ class CortenDeskConfig:
                 not isinstance(ca_bundle, str) or not Path(ca_bundle).is_absolute()
             ):
                 raise ValueError
+            allow_cli_password_rotation = raw.get("allow_cli_password_rotation", False)
+            if not isinstance(allow_cli_password_rotation, bool):
+                raise ValueError
             return cls(
                 origin,
                 client_api_origin,
@@ -88,6 +94,7 @@ class CortenDeskConfig:
                 token,
                 Fernet(raw["vault_key"].encode("ascii")),
                 pilot_agents,
+                allow_cli_password_rotation,
             )
         except (AttributeError, KeyError, OSError, TypeError, ValueError):
             raise CortenDeskError("CortenDesk configuration is invalid.") from None
