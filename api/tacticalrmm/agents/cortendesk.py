@@ -34,6 +34,7 @@ class CortenDeskConfig:
     vault: Fernet = field(repr=False)
     pilot_agent_ids: frozenset[str]
     allow_cli_password_rotation: bool = False
+    use_websocket: bool = False
 
     @classmethod
     def load(cls, network=None):
@@ -80,7 +81,10 @@ class CortenDeskConfig:
             ):
                 raise ValueError
             allow_cli_password_rotation = raw.get("allow_cli_password_rotation", False)
-            if not isinstance(allow_cli_password_rotation, bool):
+            use_websocket = raw.get("use_websocket", False)
+            if not isinstance(allow_cli_password_rotation, bool) or not isinstance(
+                use_websocket, bool
+            ):
                 raise ValueError
             return cls(
                 origin,
@@ -95,6 +99,7 @@ class CortenDeskConfig:
                 Fernet(raw["vault_key"].encode("ascii")),
                 pilot_agents,
                 allow_cli_password_rotation,
+                use_websocket,
             )
         except (AttributeError, KeyError, OSError, TypeError, ValueError):
             raise CortenDeskError("CortenDesk configuration is invalid.") from None

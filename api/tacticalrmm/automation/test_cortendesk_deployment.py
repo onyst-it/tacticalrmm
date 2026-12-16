@@ -101,3 +101,20 @@ def test_policy_follows_inheritance_and_exclusions_and_records_revision(deployme
     )
     policy.excluded_agents.add(user.agent)
     assert request(CortenDeskAgentPolicy, user).status_code == 204
+
+
+def test_secure_websocket_policy_uses_hostnames_without_native_tcp_ports(deployment):
+    admin, user, _, inputs = deployment
+    assert (
+        request(
+            CortenDeskDeploymentSettings,
+            admin,
+            "put",
+            {**inputs, "use_websocket": True},
+        ).status_code
+        == 200
+    )
+    desired = request(CortenDeskAgentPolicy, user).data
+    assert desired["use_websocket"] is True
+    assert desired["id_server"] == inputs["id_host"]
+    assert desired["relay_server"] == inputs["relay_host"]
