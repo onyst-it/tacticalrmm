@@ -119,12 +119,12 @@ func Svc(logger *logrus.Logger, cfg string) {
 				// Keep the most recent user and their context together across logoff.
 				stmt := `
 					UPDATE agents_agent
-					SET hostname=$1, operating_system=$2, plat=$3, total_ram=$4,
-						boot_time=$5, needs_reboot=$6, logged_in_username=$7, goarch=$8,
-						last_logged_in_user=CASE WHEN $7 <> 'None' THEN $7 ELSE last_logged_in_user END,
+					SET hostname=$1, operating_system=$2, plat=$3::text, total_ram=$4,
+						boot_time=$5, needs_reboot=$6, logged_in_username=$7::text, goarch=$8,
+						last_logged_in_user=CASE WHEN $7::text <> 'None' THEN $7::text ELSE last_logged_in_user END,
 						windows_user_context=CASE
-							WHEN $3 <> 'windows' THEN NULL
-							WHEN $7 = 'None' THEN windows_user_context
+							WHEN $3::text <> 'windows' THEN NULL
+							WHEN $7::text = 'None' THEN windows_user_context
 							ELSE NULLIF($9::jsonb, 'null'::jsonb)
 						END
 					WHERE agents_agent.agent_id=$10;`
