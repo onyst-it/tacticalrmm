@@ -24,7 +24,7 @@ AUTH_USER_MODEL = "accounts.User"
 
 # latest release
 TRMM_VERSION = "1.6.1"
-ONYST_TRMM_REVISION = 2
+ONYST_TRMM_REVISION = 3
 ONYST_TRMM_VERSION = f"{TRMM_VERSION}.{ONYST_TRMM_REVISION}"
 
 # https://github.com/amidaware/tacticalrmm-web
@@ -32,7 +32,7 @@ WEB_VERSION = "0.101.65"
 
 # bump this version everytime vue code is changed
 # to alert user they need to manually refresh their browser
-APP_VER = "0.0.205"
+APP_VER = "0.0.206"
 
 # https://github.com/amidaware/rmmagent
 LATEST_AGENT_VER = "2.12.0"
