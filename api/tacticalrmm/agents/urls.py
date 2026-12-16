@@ -5,7 +5,7 @@ from autotasks.views import GetAddAutoTasks
 from checks.views import GetAddChecks
 from logs.views import PendingActions
 
-from . import asset_views, cortendesk_views, views
+from . import asset_views, bulk_edit, cortendesk_views, views
 
 urlpatterns = [
     # agent views
@@ -50,6 +50,7 @@ urlpatterns = [
     path("notes/<int:pk>/", views.GetEditDeleteNote.as_view()),
     path("<agent:agent_id>/notes/", views.GetAddNotes.as_view()),
     # bulk actions
+    path("assets/bulk-edit/", bulk_edit.BulkAssetEdit.as_view()),
     path("maintenance/bulk/", views.agent_maintenance),
     path("actions/bulk/", views.bulk),
     path("versions/", views.get_agent_versions),
