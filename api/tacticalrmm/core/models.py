@@ -664,3 +664,11 @@ class MeshInventoryGroup(models.Model):
 class MeshInventoryNode(models.Model):
     agent = models.OneToOneField("agents.Agent", null=True, on_delete=models.SET_NULL)
     mesh_node_id = models.CharField(max_length=140, unique=True)
+
+
+class AgentUpdatePolicy(models.Model):
+    """One atomic group set for this server. Serialize edits and retain recent history."""
+
+    revision = models.PositiveIntegerField(default=0)
+    groups = models.JSONField(default=list)
+    history = models.JSONField(default=list)

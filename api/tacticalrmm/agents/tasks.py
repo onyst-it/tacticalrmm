@@ -70,7 +70,20 @@ def schedule_windows_activity_collection() -> None:
 
 
 @app.task
-def send_agent_update_task(*, agent_ids: list[str], token: str, force: bool) -> None:
+def send_agent_update_task(
+    *, agent_ids: list[str], token: str, force: bool, policy_revision=None
+) -> None:
+    if policy_revision is not None:
+        from agents.owned_updates import owned_release
+        from agents.update_group_views import automatic
+
+        policy = owned_release()
+        if (
+            not policy
+            or policy.get("revision") != policy_revision
+            or not automatic(policy)
+        ):
+            return
     agents: "QuerySet[Agent]" = Agent.objects.defer(*AGENT_DEFER).filter(
         agent_id__in=agent_ids
     )

@@ -27,6 +27,16 @@ def owned_release():
         release = json.loads(Path(policy_file).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {"pause_auto": True}
+    if isinstance(release, dict) and "catalog" in release:
+        from core.models import AgentUpdatePolicy
+        from agents.update_groups import DEFAULT, releases
+
+        if not isinstance(release["catalog"], dict) or not releases(release):
+            return {"pause_auto": True}
+        state = AgentUpdatePolicy.objects.filter(pk=1).first()
+        release["groups"] = (state.groups if state else []) or [DEFAULT]
+        release["revision"] = state.revision if state else 0
+        release["version"] = releases(release)[0]
     return release if isinstance(release, dict) else {"pause_auto": True}
 
 
@@ -84,6 +94,10 @@ def owned_update_payload(agent_id, platform, arch, current, release=None):
 
 
 def eligible_update_ids(agents, release):
+    if release is not None and "catalog" in release:
+        from agents.update_groups import resolve
+
+        return [a.agent_id for a in agents if resolve(a, release)["payload"]]
     if release is not None:
         approved_ids = release.get("pilot_agent_ids")
         if not isinstance(approved_ids, list):

@@ -148,7 +148,10 @@ def resolve_pending_actions() -> None:
         details = action.details if isinstance(action.details, dict) else {}
         target = details.get("version") or settings.LATEST_AGENT_VER
         with suppress(pyver.InvalidVersion, TypeError):
-            if pyver.Version(action.agent.version) >= pyver.Version(target):
+            if details.get("rollback") == "approved":
+                if pyver.Version(action.agent.version) == pyver.Version(target):
+                    to_update.append(action.id)
+            elif pyver.Version(action.agent.version) >= pyver.Version(target):
                 to_update.append(action.id)
 
     PendingAction.objects.filter(pk__in=to_update).update(status=PAStatus.COMPLETED)

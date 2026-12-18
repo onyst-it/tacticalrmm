@@ -24,7 +24,7 @@ AUTH_USER_MODEL = "accounts.User"
 
 # latest release
 TRMM_VERSION = "1.6.1"
-ONYST_TRMM_REVISION = 6
+ONYST_TRMM_REVISION = 7
 ONYST_TRMM_VERSION = f"{TRMM_VERSION}.{ONYST_TRMM_REVISION}"
 
 # https://github.com/amidaware/tacticalrmm-web

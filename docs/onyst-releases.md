@@ -4,9 +4,9 @@ Use `Major.Minor.Patch.Revision` in ONYST source tags, version displays, and sig
 
 | Fork | Upstream base | ONYST version | Version source |
 | --- | --- | --- | --- |
-| TacticalRMM backend | `1.6.1` | `1.6.1.6` | `TRMM_VERSION` and `ONYST_TRMM_REVISION` in `api/tacticalrmm/tacticalrmm/settings.py` |
-| TacticalRMM dashboard | `0.101.65` | `0.101.65.5` | `version` and `onystRevision` in the dashboard's `package.json` |
-| TacticalRMM agent | `2.12.0` | `2.12.0.12` | `version` in the agent's `main.go` and the Windows package metadata |
+| TacticalRMM backend | `1.6.1` | `1.6.1.7` | `TRMM_VERSION` and `ONYST_TRMM_REVISION` in `api/tacticalrmm/tacticalrmm/settings.py` |
+| TacticalRMM dashboard | `0.101.65` | `0.101.65.6` | `version` and `onystRevision` in the dashboard's `package.json` |
+| TacticalRMM agent | `2.12.0` | `2.12.0.13` | `version` in the agent's `main.go` and the Windows package metadata |
 
 The dashboard shows the ONYST backend release next to Tactical RMM. Its tooltip shows both the upstream server version and the dashboard's own ONYST version. `GET /core/dashinfo/` exposes the application build as `onyst_trmm_version` and the upstream server version as `trmm_version`. `python manage.py get_config onystversion` prints the ONYST build. Upstream release notices and install-script compatibility use the original three-field settings. npm also uses the three-field dashboard package version.
 
@@ -26,3 +26,11 @@ See [Scoped Windows enrollment](onyst-enrollment.md) for the versioned installer
 - The old agent downloads and verifies the runtime before stopping anything. A separate OS-managed service keeps a verified copy of the old binary and a transaction record in `.agent-update` beside the installed executable. The new runtime must open its TRMM command subscription, send a check-in, and stay running before the supervisor records success.
 - Rehearse a bad digest, a candidate that fails to start, a candidate that cannot reach TRMM, and reboot during the trial window on disposable Windows, Linux, and macOS installations. Confirm the previous version checks in and the local transaction records the rollback before expanding the policy.
 - Check `.agent-update/transaction.json` and the OS service logs if a pilot rolls back. A successful rollback keeps the exact previous binary. Publish a new revision for a corrected candidate.
+
+## Agent Updates
+
+Settings → Agent Updates uses the private dashboard and requires a superuser. P1 takes precedence over P2 and P3. At equal priority, endpoint membership wins over client membership, then fleet membership. Overlaps at equal scope and priority are rejected. The All endpoints P3 group covers future registrations. Select endpoints on the Endpoints tab for a quick override. Pinning holds newer versions unless rollback is explicitly enabled. Preview is checked again on commit.
+
+The signing host runs scripts/onyst-release-catalog.py --check or --sync. Only non-draft stable releases from onyst-it/rmmagent with matching GitHub asset, local file and signed SHA-256 manifest are eligible. Version 2.12.0.12 uses its original trusted deployment pins. Publish signed packages on the existing download route first, then update releases/approved.json in the agent repository for the GitHub publication job. Keep historical entries so the next agent contains the authorized rollback digests. No unbuilt commit is an update. Verify the catalog before activating the group policy.
+
+Agent 2.12.0.13 introduces GitHub downloads and explicit rollback to a previously approved recovery-capable build. The dispatcher keeps older clients on the legacy digest-pinned route until upgraded. Pending offline jobs are reevaluated on the hourly cycle at minute 35. Stable lower pins require separate rollback consent. A running replacement cannot be cancelled by changing a group.

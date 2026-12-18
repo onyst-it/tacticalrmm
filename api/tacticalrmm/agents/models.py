@@ -235,6 +235,12 @@ class Agent(BaseAuditModel):
                 "version": ver,
                 "inno": f"tacticalagent-v{ver}-{self.plat}-{self.goarch}.exe",
             }
+        elif "catalog" in release:
+            from agents.update_groups import resolve
+
+            payload = resolve(self, release)["payload"]
+            if payload is None:
+                return "not eligible"
         else:
             payload = owned_update_payload(
                 self.agent_id, self.plat, self.goarch, self.version, release
@@ -242,7 +248,22 @@ class Agent(BaseAuditModel):
             if payload is None:
                 return "not eligible"
 
-        if not force:
+        if not force and release and "catalog" in release:
+            pending = self.pendingactions.filter(
+                action_type=PAAction.AGENT_UPDATE, status=PAStatus.PENDING
+            )
+            previous = pending.order_by("-pk").first()
+            record = {
+                k: v for k, v in payload.items() if k not in ("expires", "device")
+            }
+            if not previous or previous.details != record:
+                pending.delete()
+                PendingAction.objects.create(
+                    agent=self, action_type=PAAction.AGENT_UPDATE, details=record
+                )
+            if self.status != AGENT_STATUS_ONLINE:
+                return "queued"
+        elif not force:
             if self.pendingactions.filter(  # type: ignore
                 action_type=PAAction.AGENT_UPDATE, status=PAStatus.PENDING
             ).exists():
