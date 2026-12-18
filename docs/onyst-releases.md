@@ -4,7 +4,7 @@ Use `Major.Minor.Patch.Revision` in ONYST source tags, version displays, and sig
 
 | Fork | Upstream base | ONYST version | Version source |
 | --- | --- | --- | --- |
-| TacticalRMM backend | `1.6.1` | `1.6.1.7` | `TRMM_VERSION` and `ONYST_TRMM_REVISION` in `api/tacticalrmm/tacticalrmm/settings.py` |
+| TacticalRMM backend | `1.6.1` | `1.6.1.8` | `TRMM_VERSION` and `ONYST_TRMM_REVISION` in `api/tacticalrmm/tacticalrmm/settings.py` |
 | TacticalRMM dashboard | `0.101.65` | `0.101.65.6` | `version` and `onystRevision` in the dashboard's `package.json` |
 | TacticalRMM agent | `2.12.0` | `2.12.0.13` | `version` in the agent's `main.go` and the Windows package metadata |
 
@@ -33,4 +33,4 @@ Settings → Agent Updates uses the private dashboard and requires a superuser. 
 
 The signing host runs scripts/onyst-release-catalog.py --check or --sync. Only non-draft stable releases from onyst-it/rmmagent with matching GitHub asset, local file and signed SHA-256 manifest are eligible. Version 2.12.0.12 uses its original trusted deployment pins. Publish signed packages on the existing download route first, then update releases/approved.json in the agent repository for the GitHub publication job. Keep historical entries so the next agent contains the authorized rollback digests. No unbuilt commit is an update. Verify the catalog before activating the group policy.
 
-Agent 2.12.0.13 introduces GitHub downloads and explicit rollback to a previously approved recovery-capable build. The dispatcher keeps older clients on the legacy digest-pinned route until upgraded. Pending offline jobs are reevaluated on the hourly cycle at minute 35. Stable lower pins require separate rollback consent. A running replacement cannot be cancelled by changing a group.
+Agent 2.12.0.13 introduces GitHub downloads and explicit rollback to a previously approved recovery-capable build. The dispatcher keeps older clients on the legacy digest-pinned route until upgraded. PostgreSQL migration agents.0070 notifies the Celery beat listener on return from offline status, changed agent version, or changed platform or architecture. Ordinary heartbeats do not enqueue updates. The worker checks the live policy immediately. A next hop after a version change waits 12 seconds for the supervisor and resolves the policy again. Concurrent sends of the same source and signed target are suppressed for three minutes. The hourly pass at minute 35 remains a fallback if a notification was missed. Verify a single trmm_agent_update_checkin listener in pg_stat_activity and the matching trigger on agents_agent. Stable lower pins require separate rollback consent. A running replacement cannot be cancelled by changing a group.

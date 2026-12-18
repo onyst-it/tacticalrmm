@@ -91,6 +91,51 @@ def send_agent_update_task(
         agent.do_update(token=token, force=force)
 
 
+@app.task(ignore_result=True)
+def reconcile_agent_checkin(agent_pk: int, event: str, expected: str = "") -> str:
+    """Re-read the live policy and version on every step, including after a bridge."""
+    from agents.owned_updates import owned_release
+    from agents.update_group_views import automatic
+    from agents.update_groups import resolve
+    from logs.models import PendingAction
+    from tacticalrmm.constants import PAAction, PAStatus
+
+    policy = owned_release()
+    if not policy or "catalog" not in policy or not automatic(policy):
+        return "paused"
+    agent = (
+        Agent.objects.select_related("site")
+        .defer(*AGENT_DEFER)
+        .filter(pk=agent_pk)
+        .first()
+    )
+    if not agent or agent.status != AGENT_STATUS_ONLINE:
+        return "offline"
+    if expected and agent.version != expected:
+        return "superseded"
+
+    # Record the completed hop before do_update can replace its pending record.
+    PendingAction.objects.filter(
+        agent=agent,
+        action_type=PAAction.AGENT_UPDATE,
+        status=PAStatus.PENDING,
+        details__version=agent.version,
+    ).update(status=PAStatus.COMPLETED)
+    plan = resolve(agent, policy)
+    if not plan["payload"]:
+        return plan["status"]
+    if event == "version":
+        # The first new-version hello can precede the native supervisor's
+        # readiness commit. Recheck after its 5s stable-process interval.
+        reconcile_agent_checkin.apply_async(
+            args=(agent.pk, "settled", agent.version), countdown=12, expires=180
+        )
+        return "settling"
+    if event not in ("online", "settled"):
+        return "ignored"
+    return agent.do_update()
+
+
 @app.task
 def auto_self_agent_update_task() -> None:
     if getattr(settings, "TRMM_DISABLE_AGENT_AUTO_UPDATE_TASK", False):

@@ -5,6 +5,7 @@ from datetime import timedelta
 
 from celery import Celery
 from celery.schedules import crontab
+from celery.signals import beat_init
 from django.conf import settings
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "tacticalrmm.settings")
@@ -31,6 +32,14 @@ app.conf.redis_retry_on_timeout = True
 app.conf.redis_backend_health_check_interval = 30
 app.conf.result_expires = 3600
 app.autodiscover_tasks()
+
+
+@beat_init.connect
+def start_update_listener(**kwargs):
+    from agents.update_listener import start_listener
+
+    start_listener()
+
 
 app.conf.beat_schedule = {
     "auto-approve-win-updates": {

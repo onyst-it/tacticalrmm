@@ -249,6 +249,12 @@ class Agent(BaseAuditModel):
                 return "not eligible"
 
         if not force and release and "catalog" in release:
+            # A policy save, a reconnect and the hourly safety pass can coincide.
+            # Offline records must not consume the first real dispatch on return.
+            if self.status == AGENT_STATUS_ONLINE:
+                key = f"agent-update:{self.pk}:{self.version}:{payload['sha256']}"
+                if not cache.add(key, True, timeout=180):
+                    return "already dispatched"
             pending = self.pendingactions.filter(
                 action_type=PAAction.AGENT_UPDATE, status=PAStatus.PENDING
             )
