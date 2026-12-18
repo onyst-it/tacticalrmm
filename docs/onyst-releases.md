@@ -5,7 +5,7 @@ Use `Major.Minor.Patch.Revision` in ONYST source tags, version displays, and sig
 | Fork | Upstream base | ONYST version | Version source |
 | --- | --- | --- | --- |
 | TacticalRMM backend | `1.6.1` | `1.6.1.8` | `TRMM_VERSION` and `ONYST_TRMM_REVISION` in `api/tacticalrmm/tacticalrmm/settings.py` |
-| TacticalRMM dashboard | `0.101.65` | `0.101.65.6` | `version` and `onystRevision` in the dashboard's `package.json` |
+| TacticalRMM dashboard | `0.101.65` | `0.101.65.7` | `version` and `onystRevision` in the dashboard's `package.json` |
 | TacticalRMM agent | `2.12.0` | `2.12.0.13` | `version` in the agent's `main.go` and the Windows package metadata |
 
 The dashboard shows the ONYST backend release next to Tactical RMM. Its tooltip shows both the upstream server version and the dashboard's own ONYST version. `GET /core/dashinfo/` exposes the application build as `onyst_trmm_version` and the upstream server version as `trmm_version`. `python manage.py get_config onystversion` prints the ONYST build. Upstream release notices and install-script compatibility use the original three-field settings. npm also uses the three-field dashboard package version.
