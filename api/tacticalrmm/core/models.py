@@ -358,11 +358,11 @@ class CoreSettings(BaseAuditModel):
                         filename=f"{attachment_filename}.{ext}",
                     )
 
-            # Port 465 uses implicit TLS (SMTPS): the socket is wrapped in SSL
-            # the moment the connection is opened, so it must be created with
-            # smtplib.SMTP_SSL. Ports 587/25 open a plaintext connection that is
-            # upgraded in-band with STARTTLS.
-            use_ssl = self.smtp_port == 465
+            # SMTP2GO also accepts implicit TLS on its alternate submission port.
+            use_ssl = self.smtp_port == 465 or (
+                self.smtp_port == 443
+                and self.smtp_host.casefold().rstrip(".") == "mail.smtp2go.com"
+            )
             if use_ssl:
                 server: smtplib.SMTP = smtplib.SMTP_SSL(
                     self.smtp_host,
@@ -377,7 +377,7 @@ class CoreSettings(BaseAuditModel):
                 if self.smtp_requires_auth:
                     server.ehlo()
                     # STARTTLS only applies to a plaintext connection; on an
-                    # implicit-TLS (465) socket the channel is already encrypted.
+                    # implicit-TLS socket the channel is already encrypted.
                     if not use_ssl:
                         server.starttls()
                     server.login(
@@ -394,7 +394,7 @@ class CoreSettings(BaseAuditModel):
                         server.send_message(msg)
                         server.quit()
                     else:
-                        # smtp relay. no auth required (implicit TLS when on 465)
+                        # SMTP relay without authentication.
                         server.send_message(msg)
                         server.quit()
 

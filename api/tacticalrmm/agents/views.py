@@ -833,6 +833,11 @@ class Reboot(APIView):
 @api_view(["POST"])
 @permission_classes([IsAuthenticated, InstallAgentPerms])
 def install_agent(request):
+    if request.data.get("installMethod") == "self-hosted":
+        from agents.self_hosted_installer import self_hosted_installer
+
+        return self_hosted_installer(request)
+
     from knox.models import AuthToken
 
     from accounts.models import User
