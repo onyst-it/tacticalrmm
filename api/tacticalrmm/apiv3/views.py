@@ -19,6 +19,7 @@ from accounts.models import User
 from agents.models import Agent, AgentHistory, Note
 from agents.serializers import AgentHistorySerializer
 from alerts.tasks import cache_agents_alert_template
+from apiv3.enrollment import Enrollment, EnrollmentAuthentication, is_intake_site
 from apiv3.utils import get_agent_config
 from autotasks.models import AutomatedTask, TaskResult
 from autotasks.serializers import TaskGOGetSerializer, TaskResultSerializer
@@ -119,6 +120,8 @@ class SyncMeshNodeID(APIView):
             Agent.objects.defer(*AGENT_DEFER),
             user=request.user,
         )
+        if is_intake_site(agent.site):
+            return Response("ok")
         node_id = request.data["nodeid"]
         if getattr(settings, "MESH_INVENTORY_SYNC", False):
             from core.mesh_inventory import canonical_node
@@ -566,16 +569,25 @@ class MeshReinstall(APIView):
 
 
 class NewAgent(APIView):
+    authentication_classes = (EnrollmentAuthentication, *APIView.authentication_classes)
+
     def post(self, request):
         from logs.models import AuditLog
 
-        """ Creates the agent """
-
+        intake = request.auth if isinstance(request.auth, Enrollment) else None
+        if intake:
+            intake.validate_registration(request.data)
         if not is_valid_agent_id(request.data.get("agent_id", "")):
             return notify_error("Invalid agent_id")
 
         try:
             with transaction.atomic():
+                if intake:
+                    site = intake.sites().select_for_update(of=("self",)).first()
+                    if site is None:
+                        return Response({"detail": "Enrollment site unavailable."}, status=403)
+                    if Agent.objects.filter(hostname__iexact=request.data["hostname"]).exists():
+                        return Response({"detail": "This hostname is already enrolled."}, status=409)
                 agent = Agent(
                     agent_id=request.data["agent_id"],
                     hostname=request.data["hostname"],
@@ -641,6 +653,8 @@ class Software(APIView):
 
 
 class Installer(APIView):
+    authentication_classes = (EnrollmentAuthentication, *APIView.authentication_classes)
+
     def get(self, request):
         # used to check if token is valid. will return 401 if not
         return Response("ok")

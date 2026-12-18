@@ -4,11 +4,13 @@ Use `Major.Minor.Patch.Revision` in ONYST source tags, version displays, and sig
 
 | Fork | Upstream base | ONYST version | Version source |
 | --- | --- | --- | --- |
-| TacticalRMM backend | `1.6.1` | `1.6.1.1` | `TRMM_VERSION` and `ONYST_TRMM_REVISION` in `api/tacticalrmm/tacticalrmm/settings.py` |
-| TacticalRMM dashboard | `0.101.65` | `0.101.65.1` | `version` and `onystRevision` in the dashboard's `package.json` |
-| TacticalRMM agent | `2.12.0` | `2.12.0.7` | `version` in the agent's `main.go` and the Windows package metadata |
+| TacticalRMM backend | `1.6.1` | `1.6.1.6` | `TRMM_VERSION` and `ONYST_TRMM_REVISION` in `api/tacticalrmm/tacticalrmm/settings.py` |
+| TacticalRMM dashboard | `0.101.65` | `0.101.65.5` | `version` and `onystRevision` in the dashboard's `package.json` |
+| TacticalRMM agent | `2.12.0` | `2.12.0.12` | `version` in the agent's `main.go` and the Windows package metadata |
 
 The dashboard shows the ONYST backend release next to Tactical RMM. Its tooltip shows both the upstream server version and the dashboard's own ONYST version. `GET /core/dashinfo/` exposes the application build as `onyst_trmm_version` and the upstream server version as `trmm_version`. `python manage.py get_config onystversion` prints the ONYST build. Upstream release notices and install-script compatibility use the original three-field settings. npm also uses the three-field dashboard package version.
+
+See [Scoped Windows enrollment](onyst-enrollment.md) for the versioned installer policy and gateway rule.
 
 ## Prepare and verify a release
 
