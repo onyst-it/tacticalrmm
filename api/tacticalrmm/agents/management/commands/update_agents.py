@@ -17,9 +17,11 @@ class Command(BaseCommand):
         if release is not None and release.get("pause_auto", True):
             return
 
-        agents = Agent.objects.select_related("site").only(
-            "agent_id", "version", "plat", "goarch", "site__client_id"
-        )
+        agents = Agent.objects.only("agent_id", "version", "plat", "goarch")
+        if release and "catalog" in release:
+            agents = agents.select_related("site").only(
+                "agent_id", "version", "plat", "goarch", "site__client_id"
+            )
         agent_ids = eligible_update_ids(agents, release)
         if agent_ids:
             token = token_is_valid()[0] if release is None else ""
