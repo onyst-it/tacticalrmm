@@ -1272,9 +1272,7 @@ class AssetActivity(models.Model):
 
     class Meta:
         indexes = [
-            models.Index(
-                fields=["agent", "-id"], name="asset_activity_agent_latest"
-            ),
+            models.Index(fields=["agent", "-id"], name="asset_activity_agent_latest"),
             models.Index(
                 fields=["agent", "-occurred_at", "-id"],
                 name="asset_activity_timeline",

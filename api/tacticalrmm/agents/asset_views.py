@@ -133,9 +133,7 @@ def _activity_archive(request, agent):
             date = parse_datetime(timestamp)
         except signing.BadSignature as exc:
             raise ValidationError({"cursor": "Invalid activity cursor."}) from exc
-        events = events.filter(
-            Q(occurred_at__lt=date) | Q(occurred_at=date, id__lt=pk)
-        )
+        events = events.filter(Q(occurred_at__lt=date) | Q(occurred_at=date, id__lt=pk))
 
     page_size = AssetActivityPagination.page_size
     rows = list(
@@ -237,11 +235,9 @@ class EndpointErrors(APIView):
         events.sort(key=lambda item: item["occurred_at"], reverse=True)
         response = {
             "events": events[:50],
-            "state": "unavailable"
-            if missing == 2
-            else "partial"
-            if missing
-            else "ready",
+            "state": (
+                "unavailable" if missing == 2 else "partial" if missing else "ready"
+            ),
         }
         cache.set(cache_key, response, timeout=30 if missing else 120)
         return Response(response)

@@ -45,7 +45,10 @@ class Enrollment:
             not isinstance(hostname, str)
             or not hostname.strip()
             or role not in ("server", "workstation")
-            or (self.targets is not None and self.targets.get(hostname.casefold()) != role)
+            or (
+                self.targets is not None
+                and self.targets.get(hostname.casefold()) != role
+            )
             or str(data.get("site")) != str(self.site_id)
             or data.get("plat") != "windows"
             or data.get("goarch") != "amd64"
@@ -55,7 +58,7 @@ class Enrollment:
 
 
 def _scope(token: bytes, prefix: bytes) -> Enrollment:
-    if not re.fullmatch(rb"[0-9a-f]{64}", token[len(prefix):]):
+    if not re.fullmatch(rb"[0-9a-f]{64}", token[len(prefix) :]):
         raise AuthenticationFailed("Invalid enrollment credential.")
     try:
         if prefix == TRMM_PREFIX:
@@ -93,10 +96,18 @@ class EnrollmentAuthentication(BaseAuthentication):
             scope = _scope(token, LEGACY_PREFIX)
         else:
             return None
-        user = get_user_model().objects.filter(
-            is_active=True, is_installer_user=True, is_superuser=False,
-            is_staff=False, role__isnull=True, block_dashboard_login=True,
-        ).first()
+        user = (
+            get_user_model()
+            .objects.filter(
+                is_active=True,
+                is_installer_user=True,
+                is_superuser=False,
+                is_staff=False,
+                role__isnull=True,
+                block_dashboard_login=True,
+            )
+            .first()
+        )
         if user is None:
             raise AuthenticationFailed("Enrollment unavailable.")
         return user, scope

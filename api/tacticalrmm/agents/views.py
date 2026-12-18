@@ -297,7 +297,9 @@ class GetUpdateDeleteAgent(APIView):
             elif "leased" in attrs:
                 attrs.update(lease_term_months=None, lease_end_date=None)
             elif attrs.get("lease_term_months") or attrs.get("lease_end_date"):
-                raise serializers.ValidationError({"leased": "Mark the asset as leased first."})
+                raise serializers.ValidationError(
+                    {"leased": "Mark the asset as leased first."}
+                )
 
             shell = attrs.get("default_shell", getattr(agent, "default_shell", None))
             custom = attrs.get(

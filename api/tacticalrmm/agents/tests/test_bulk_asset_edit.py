@@ -35,7 +35,9 @@ def assets():
 
 
 def bulk_edit(user, **payload):
-    request = APIRequestFactory().patch("/agents/assets/bulk-edit/", payload, format="json")
+    request = APIRequestFactory().patch(
+        "/agents/assets/bulk-edit/", payload, format="json"
+    )
     force_authenticate(request, user=user)
     return BulkAssetEdit.as_view()(request)
 
@@ -47,7 +49,9 @@ def test_move_updates_exact_selection_and_enqueues_mesh_sync(
     CoreSettings.objects.create()
     with patch("agents.bulk_edit.sync_mesh_perms_task.delay") as sync:
         with django_capture_on_commit_callbacks(execute=True):
-            response = bulk_edit(user, agent_ids=[first.agent_id, first.agent_id], site=target.pk)
+            response = bulk_edit(
+                user, agent_ids=[first.agent_id, first.agent_id], site=target.pk
+            )
         sync.assert_called_once_with()
 
     assert response.data == {"updated": 1}
@@ -62,8 +66,16 @@ def test_move_updates_exact_selection_and_enqueues_mesh_sync(
 
 def test_hidden_selection_or_destination_rejects_entire_change(assets):
     user, first, _, hidden, target = assets
-    assert bulk_edit(user, agent_ids=[first.agent_id, hidden.agent_id], site=target.pk).status_code == 403
-    assert bulk_edit(user, agent_ids=[first.agent_id], site=hidden.site_id).status_code == 403
+    assert (
+        bulk_edit(
+            user, agent_ids=[first.agent_id, hidden.agent_id], site=target.pk
+        ).status_code
+        == 403
+    )
+    assert (
+        bulk_edit(user, agent_ids=[first.agent_id], site=hidden.site_id).status_code
+        == 403
+    )
     first.refresh_from_db()
     assert first.site_id not in (target.pk, hidden.site_id)
 
@@ -81,6 +93,9 @@ def test_alert_changes_preserve_omitted_fields_and_require_edit_permission(asset
 
     user.role.can_edit_agent = False
     user.role.save(update_fields=["can_edit_agent"])
-    assert bulk_edit(
-        user, agent_ids=[first.agent_id], overdue_email_alert=False
-    ).status_code == 403
+    assert (
+        bulk_edit(
+            user, agent_ids=[first.agent_id], overdue_email_alert=False
+        ).status_code
+        == 403
+    )

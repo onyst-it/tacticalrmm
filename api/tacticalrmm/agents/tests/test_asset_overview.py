@@ -131,9 +131,7 @@ def test_metadata_validates_and_reads_legacy_tag(assets):
     first, _, _ = assets
     cls = GetUpdateDeleteAgent.InputSerializer
     for details in ({"lease_term_months": 24}, {"lease_end_date": "2027-10-02"}):
-        incomplete = cls(
-            instance=first, data={"leased": True, **details}, partial=True
-        )
+        incomplete = cls(instance=first, data={"leased": True, **details}, partial=True)
         assert not incomplete.is_valid()
     lease = cls(
         instance=first,
@@ -156,7 +154,11 @@ def test_metadata_validates_and_reads_legacy_tag(assets):
     )
     assert indefinite.is_valid(), indefinite.errors
     first = indefinite.save()
-    assert first.leased and first.lease_end_date is None and first.lease_term_months is None
+    assert (
+        first.leased
+        and first.lease_end_date is None
+        and first.lease_term_months is None
+    )
     assert cls(instance=first, data={"tag": "Still leased"}, partial=True).is_valid()
 
     release = cls(instance=first, data={"leased": False}, partial=True)
@@ -286,7 +288,10 @@ def test_collection_deduplicates_repeated_reads_and_parses_agent_time(assets):
 def test_installed_update_remains_after_source_is_replaced(assets):
     agent, _, _ = assets
     update = WinUpdate.objects.create(
-        agent=agent, title="Security update", installed=True, date_installed=timezone.now()
+        agent=agent,
+        title="Security update",
+        installed=True,
+        date_installed=timezone.now(),
     )
     update.save(update_fields=["date_installed"])
     update.delete()

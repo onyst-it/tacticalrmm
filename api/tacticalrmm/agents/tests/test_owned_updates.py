@@ -77,21 +77,29 @@ class TestOwnedReleaseVersioning(SimpleTestCase):
                     self.assertEqual(result["sha256"], digest)
                     self.assertTrue(result["url"].endswith(f"/{target}/{name}"))
                     self.assertIsNone(
-                        owned_update_payload("other", platform, arch, "2.12.0.9", release)
+                        owned_update_payload(
+                            "other", platform, arch, "2.12.0.9", release
+                        )
                     )
                     self.assertIsNone(
-                        owned_update_payload("pilot", platform, arch, "2.12.0.8", release)
+                        owned_update_payload(
+                            "pilot", platform, arch, "2.12.0.8", release
+                        )
                     )
                     equivalent = "2.12.1" if target.endswith(".0") else target
                     self.assertIsNone(
-                        owned_update_payload("pilot", platform, arch, equivalent, release)
+                        owned_update_payload(
+                            "pilot", platform, arch, equivalent, release
+                        )
                     )
                     self.assertIsNone(
                         owned_update_payload("pilot", platform, arch, "2.13.0", release)
                     )
                     release["sha256"] = {}
                     self.assertIsNone(
-                        owned_update_payload("pilot", platform, arch, "2.12.0.9", release)
+                        owned_update_payload(
+                            "pilot", platform, arch, "2.12.0.9", release
+                        )
                     )
 
     @override_settings(LATEST_AGENT_VER="2.12.1.0", ONYST_AGENT_UPDATE_POLICY_FILE=None)

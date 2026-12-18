@@ -585,9 +585,15 @@ class NewAgent(APIView):
                 if intake:
                     site = intake.sites().select_for_update(of=("self",)).first()
                     if site is None:
-                        return Response({"detail": "Enrollment site unavailable."}, status=403)
-                    if Agent.objects.filter(hostname__iexact=request.data["hostname"]).exists():
-                        return Response({"detail": "This hostname is already enrolled."}, status=409)
+                        return Response(
+                            {"detail": "Enrollment site unavailable."}, status=403
+                        )
+                    if Agent.objects.filter(
+                        hostname__iexact=request.data["hostname"]
+                    ).exists():
+                        return Response(
+                            {"detail": "This hostname is already enrolled."}, status=409
+                        )
                 agent = Agent(
                     agent_id=request.data["agent_id"],
                     hostname=request.data["hostname"],
