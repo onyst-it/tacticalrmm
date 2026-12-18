@@ -45,7 +45,7 @@ def owned_update_payload(agent_id, platform, arch, current, release=None):
         return None
     try:
         installed = Version(current)
-        if installed < RECOVERY_MIN_VERSION or installed >= Version(version):
+        if installed >= Version(version):
             return None
     except (InvalidVersion, TypeError):
         return None
@@ -53,6 +53,17 @@ def owned_update_payload(agent_id, platform, arch, current, release=None):
         return None
 
     suffix = ".exe" if platform == "windows" else ""
+    if installed < RECOVERY_MIN_VERSION:
+        # Legacy Windows agents execute an installer. Recovery-capable agents
+        # verify and swap the runtime themselves. Never substitute one for the other.
+        allowed = release.get("legacy_windows_versions")
+        if (
+            platform != "windows"
+            or not isinstance(allowed, list)
+            or current not in allowed
+        ):
+            return None
+        suffix = "-ota.exe"
     filename = f"tacticalagent-v{version}-{platform}-{arch}{suffix}"
     digests = release.get("sha256")
     digest = digests.get(filename) if isinstance(digests, dict) else None

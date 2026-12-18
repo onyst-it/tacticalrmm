@@ -11,6 +11,42 @@ from tacticalrmm.constants import AGENT_STATUS_OFFLINE, AGENT_STATUS_ONLINE
 
 
 class TestOwnedReleaseVersioning(SimpleTestCase):
+    def test_windows_migration_requires_separate_version_and_package_pins(self):
+        runtime = "tacticalagent-v2.12.0.12-windows-amd64.exe"
+        wrapper = runtime.replace(".exe", "-ota.exe")
+        policy = {
+            "version": "2.12.0.12",
+            "pilot_agent_ids": ["approved"],
+            "sha256": {runtime: "a" * 64, wrapper: "b" * 64},
+        }
+
+        def select(current, platform="windows", agent_id="approved", arch="amd64"):
+            return owned_update_payload(agent_id, platform, arch, current, policy)
+
+        self.assertIsNone(select("2.12.0.6"))
+        policy["legacy_windows_versions"] = "2.12.0.6"
+        self.assertIsNone(select("2.12.0.6"))
+        versions = ["2.12.0.3", "2.12.0.4", "2.12.0.6"]
+        policy["legacy_windows_versions"] = versions
+        for current in versions:
+            self.assertEqual(select(current)["inno"], wrapper)
+            self.assertEqual(select(current)["sha256"], "b" * 64)
+            self.assertTrue(select(current)["url"].endswith("/2.12.0.12/" + wrapper))
+        for current in ("2.12.0.9", "2.12.0.10", "2.12.0.11"):
+            self.assertEqual(select(current)["inno"], runtime)
+            self.assertEqual(select(current)["sha256"], "a" * 64)
+            self.assertTrue(select(current)["url"].endswith("/2.12.0.12/" + runtime))
+        for current in ("2.12.0.8", "2.12.0.12", "2.12.0.13", "unknown", None):
+            self.assertIsNone(select(current))
+        self.assertIsNone(select("2.12.0.6", agent_id="other"))
+        self.assertIsNone(select("2.12.0.6", arch="386"))
+        policy["sha256"]["tacticalagent-v2.12.0.12-linux-amd64"] = "c" * 64
+        self.assertIsNone(select("2.12.0.6", "linux"))
+        policy["sha256"].pop(runtime)
+        self.assertIsNone(select("2.12.0.9"))
+        policy["sha256"] = {runtime: "a" * 64}
+        self.assertIsNone(select("2.12.0.6"))
+
     def test_numeric_order_and_equivalent_upstream_versions(self):
         self.assertLess(Version("2.12.0.1"), Version("2.12.0.2"))
         self.assertLess(Version("2.12.0.9"), Version("2.12.0.10"))
