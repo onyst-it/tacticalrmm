@@ -274,14 +274,17 @@ class SecurityOverview(APIView):
         ).first()
         info = WindowsOverview.objects.filter(agent=agent).first()
         records = (
-            info.recovery_records
+            [
+                {k: item[k] for k in ("drive", "volume", "id", "received") if k in item}
+                for item in info.recovery_records
+            ]
             if info and info.recovery_client == agent.site.client_id and allowed
             else []
         )
         return Response(
             dict(
                 ignore=bool(info and info.ignore_bitlocker),
-                records=[dict(drive=item["drive"], id=item["id"]) for item in records],
+                records=records,
                 recorded=info.recovery_updated if records else None,
                 report=info.report if info else {},
                 reported=info.reported_at if info else None,

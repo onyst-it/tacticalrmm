@@ -12,7 +12,7 @@ All eight sections were visible together on the reference Windows server. The co
 | Operating System | OS | Name, architecture, build, display release, install date, activation status and underlying OS details |
 | Hardware | Hardware and detailed device tabs | Board product and manufacturer, BIOS date, CPU, total RAM, modules and graphics |
 | Storage | Storage and Disks | System partition free size and percentage, physical drive model, vendor and capacity |
-| BitLocker & TPM | BitLocker & TPM and Overview | TPM presence, readiness, spec, collection time, per-letter volume state, protection, encryption method and protector identifiers. Protected recovery records have separate access controls. |
+| BitLocker & TPM | BitLocker & TPM and Overview | TPM presence, readiness, spec, collection time, volume state with or without a drive letter, protection, encryption method and protector identifiers. Protected recovery records have separate access controls. |
 | Networking | Networking, Network Config and Network Adapters | Adapter name, description, type, MAC, IPv4 and IPv6, subnet, gateway, DNS servers, DHCP and lease timestamps |
 | Local Administrators | Local Administrators | Direct members of the built-in Administrators group by well-known SID, account type and name prefix. Nested groups are not expanded. A domain controller may report domain built-in membership. |
 | Antivirus | Antivirus | Security Center registrations, active Defender and supported installed products, versions where available. An installed product alone does not prove active protection. |
@@ -27,11 +27,17 @@ The Windows agent sends an authenticated report after service startup and every 
 
 TPM readiness and encryption use the Windows [TPM provider](https://learn.microsoft.com/en-us/windows/win32/secprov/win32-tpm-isready) and [per-volume conversion state](https://learn.microsoft.com/en-us/windows/win32/secprov/getconversionstatus-win32-encryptablevolume). Encryption percentage alone is insufficient. Protector identifiers are metadata and cannot unlock the volume.
 
-### Recovery records
+### Recovery records and workgroup PCs
 
-Overview → BitLocker Keys → Add record accepts one drive letter, protector GUID and recovery password at a time. The browser seals the value with a dedicated RSA-OAEP SHA-256 public key before submission. The endpoint record is an array of drive, ID and ciphertext objects. The authenticated dashboard also accepts a batch of up to 50 sealed records. Existing IDs cannot be overwritten. Multiple protectors on the same drive and multiple drives are supported. Changing client blocks disclosure until the record is reviewed.
+The agent checks every volume Windows exposes through Win32_EncryptableVolume on startup and at each hourly inventory, including mounted volumes without a drive letter. Windows [GetKeyProtectors](https://learn.microsoft.com/en-us/windows/win32/secprov/getkeyprotectors-win32-encryptablevolume) distinguishes numerical recovery protector IDs from TPM, startup and other protector IDs. A missing query result is unknown. A count of zero on an encrypted drive is a warning. Coverage follows stable identifiers across drive letter changes.
 
-The recovery record timestamp is separate from the inventory timestamp. The hourly inventory never copies a numerical recovery password. Previously escrowed recovery passwords are not imported automatically. Keep independent authorized recovery storage until every required protector has been reconciled and a recovery drill has passed. Do not interpret inventory success as a backup of the corresponding key.
+TRMM can accept existing encrypted recovery records without AD DS or Entra ID. It does not obtain a Windows recovery password from a drive. An independently authorized source of signed, already sealed records is required for automatic import. No such producer has been configured or verified. Do not retire an existing backup based only on successful inventory.
+
+- The optional Windows source is the native, administrator-write-only HKLM\SOFTWARE\ONYST\BitLockerEscrow registry key. Enabled must be DWORD 1. Signer is a Base64 Ed25519 verification key. The only entries considered are signed ciphertext records named for a currently present numerical protector ID. Never put plaintext passwords, signing or decryption keys in the registry.
+- TRMM_MANAGED_ADMIN_FILE must authorize the endpoint and its current client in agents, and map its agent ID to the corresponding source verification key in recovery_signers. The endpoint and backend both verify signatures. Authorized sources must bind each envelope to the assigned device, volume and protector, with a recipient key recoverable by the client. Signature checks establish provenance, not decryptability.
+- Only signed envelopes that match the current volume and protector are eligible. A new protector appends a record. Repeated identical records cause no change. A conflict leaves the original intact and is reported for review. A missing drive never deletes stored records. Standard inventory and search omit the sealed payloads. Existing records remain client-scoped.
+- The Windows dashboard shows per-volume coverage and distinguishes missing source, unavailable inventory, unsupported or missing protector, invalid signature and conflict. For a signed record rejected locally, only missing coverage may be visible to the server. Counts show stored matches and do not prove the records unlock the volumes. Verify restoration independently.
+- Overview → BitLocker Keys → Manual fallback supports an individually authorized import. The browser seals it with the dedicated RSA-OAEP SHA-256 public key before submission. The hourly receipt time and the last change to recovery storage are separate timestamps. Missing or inaccessible volumes, or an offline device, must never be interpreted as a completed backup.
 
 ## Credential management
 

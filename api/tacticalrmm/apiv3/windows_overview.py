@@ -1,3 +1,4 @@
+from django.db import transaction
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import serializers
@@ -8,9 +9,19 @@ from rest_framework.views import APIView
 
 from agents.models import Agent, WindowsOverview
 
+from .escrow_records import sync_records
+
 
 class Volume(serializers.Serializer):
-    DriveLetter = serializers.RegexField(r"^[A-Z]:$")
+    DriveLetter = serializers.RegexField(r"^[A-Z]:$", allow_blank=True)
+    VolumeID = serializers.RegexField(
+        r"^[A-F0-9]{8}(-[A-F0-9]{4}){3}-[A-F0-9]{12}$", required=False
+    )
+    RecoveryProtectors = serializers.ListField(
+        child=serializers.RegexField(r"^[A-F0-9]{8}(-[A-F0-9]{4}){3}-[A-F0-9]{12}$"),
+        required=False,
+        max_length=128,
+    )
     ConversionStatus = serializers.IntegerField(
         min_value=0, max_value=5, required=False
     )
@@ -45,7 +56,7 @@ class Report(serializers.Serializer):
     tpm_present = serializers.BooleanField(required=False)
     tpm_ready = serializers.BooleanField(required=False)
     tpm_version = serializers.RegexField(r"^[0-9a-zA-Z., ]{1,64}$", required=False)
-    volumes = Volume(many=True, required=False, max_length=26)
+    volumes = Volume(many=True, required=False, max_length=1024)
     collected = serializers.DateTimeField()
 
 
@@ -53,14 +64,21 @@ class WindowsReport(APIView):
     authentication_classes = (TokenAuthentication,)
     permission_classes = (IsAuthenticated,)
 
+    @transaction.atomic
     def post(self, request):
         agent = get_object_or_404(
-            Agent.objects.only("pk"), user=request.user, plat="windows"
+            Agent.objects.select_for_update(of=("self", "site")).select_related("site"),
+            user=request.user,
+            plat="windows",
         )
         form = Report(data=request.data)
         form.is_valid(raise_exception=True)
-        WindowsOverview.objects.update_or_create(
-            agent=agent,
-            defaults={"report": dict(form.data), "reported_at": timezone.now()},
+        info, _ = WindowsOverview.objects.select_for_update().get_or_create(agent=agent)
+        report = dict(form.data)
+        report["escrow_status"] = sync_records(
+            agent, request.user, info, report, request.data.get("sealed_recovery")
         )
+        info.report = report
+        info.reported_at = timezone.now()
+        info.save()
         return Response(status=204)
