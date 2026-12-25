@@ -215,7 +215,17 @@ def sync_scheduled_tasks(self) -> str:
         if not acquired:
             return f"{self.app.oid} still running"
 
+        from automation.models import GroupSchedule, Policy
+
         actions: list[tuple[str, int, Agent, Any, str, str]] = []  # list of tuples
+        group_policies = set(
+            Policy.objects.filter(automation_groups__enabled=True).values_list(
+                "pk", flat=True
+            )
+        )
+        group_schedules = {}
+        for entry in GroupSchedule.objects.all():
+            group_schedules.setdefault(entry.agent_id, {})[entry.task_pk] = entry
 
         for agent in _get_agent_qs():
             if agent.is_posix:
@@ -232,7 +242,28 @@ def sync_scheduled_tasks(self) -> str:
                 and agent.status == AGENT_STATUS_ONLINE
             ):
                 # create a list of tasks to be synced so we can run them asynchronously
-                for task in agent.get_tasks_with_policies():
+                effective_tasks = agent.get_tasks_with_policies()
+                tracked = group_schedules.get(agent.pk, {})
+                current = {task.pk for task in effective_tasks}
+                for removed in tracked.keys() - current:
+                    entry = tracked[removed]
+                    actions.append(
+                        (
+                            "detach",
+                            removed,
+                            agent,
+                            {"name": entry.task_name},
+                            agent.agent_id,
+                            agent.hostname,
+                        )
+                    )
+                for task in effective_tasks:
+                    if task.policy_id in group_policies and task.pk not in tracked:
+                        GroupSchedule.objects.get_or_create(
+                            agent=agent,
+                            task_pk=task.pk,
+                            defaults={"task_name": task.win_task_name},
+                        )
                     # TODO can we just use agent??
                     # changed from task.policy to task.policy_id when we added the strip_relation_caches_for_cache func to avoid n+1 query
                     agent_obj: "Agent" = agent if task.policy_id else task.agent
@@ -299,6 +330,24 @@ def sync_scheduled_tasks(self) -> str:
             agent_id = actions[4]
             hostname = actions[5]
 
+            if action == "detach":
+                # Never delete a shared policy task when only one endpoint leaves a group.
+                result = await a_nats_cmd(
+                    nc=nc,
+                    sub=agent_id,
+                    data={"func": "delschedtask", "schedtaskpayload": payload},
+                    timeout=10,
+                )
+                if result == "ok" or "The system cannot find the file specified" in str(
+                    result
+                ):
+                    await TaskResult.objects.filter(
+                        agent=agent, task_id=task_id
+                    ).adelete()
+                    await GroupSchedule.objects.filter(
+                        agent=agent, task_pk=task_id
+                    ).adelete()
+                return
             task: "AutomatedTask" = await AutomatedTask.objects.aget(id=task_id)
             try:
                 task_result = await TaskResult.objects.aget(agent=agent, task=task)
@@ -652,9 +701,8 @@ def scheduled_task_runner():
         agent = task_result.agent
         run = False
 
-        if (
-            task_result.locked_at
-            and task_result.locked_at > now - djangotime.timedelta(seconds=55)
+        if task_result.locked_at and task_result.locked_at > now - djangotime.timedelta(
+            seconds=55
         ):
             # prevent race
             logger.error(

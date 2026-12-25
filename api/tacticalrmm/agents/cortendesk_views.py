@@ -1,5 +1,4 @@
 import asyncio
-import secrets
 from urllib.parse import urlencode
 
 from cryptography.fernet import InvalidToken
@@ -21,8 +20,9 @@ from tacticalrmm.constants import (
 )
 from tacticalrmm.permissions import _has_perm
 
-from .cortendesk import AddressBook, CortenDeskConfig, CortenDeskError, RUSTDESK_ID
-from .models import Agent, CortenDeskLink
+from .cortendesk import RUSTDESK_ID, CortenDeskConfig, CortenDeskError
+from .models import Agent, CortenDeskLink, ManagedRotation
+from .rotation import advance, expose, locked, start
 
 
 class CortenDeskPermission(BasePermission):
@@ -105,8 +105,11 @@ class CortenDeskStatus(CortenDeskView):
             return Response(result)
         if not self.matches(link, scope):
             return Response({**result, "state": "scope_changed"})
+        rotation = ManagedRotation.objects.filter(agent=agent, kind="rustdesk").first()
         state = "linked"
-        if link.pending_password:
+        if rotation and rotation.phase in ("prepare", "apply", "sync"):
+            state = "sync_pending" if rotation.phase == "sync" else "apply_pending"
+        elif link.pending_password:
             state = "sync_pending" if link.endpoint_applied else "apply_pending"
         elif link.password:
             state = "ready"
@@ -114,6 +117,7 @@ class CortenDeskStatus(CortenDeskView):
             {
                 **result,
                 "state": state,
+                "rotation_due": rotation.due if rotation else None,
                 "allow_cli_password_rotation": config.allow_cli_password_rotation,
                 "rustdesk_id": link.rustdesk_id,
                 "desktop_url": f"rustdesk://connection/new/{link.rustdesk_id}",
@@ -161,13 +165,11 @@ class CortenDeskAction(CortenDeskView):
         return Response(status=204)
 
     @sensitive_variables()
-    def rpc(self, agent, config, expected_id="", password=""):
+    def rpc(self, agent, config, expected_id=""):
         if agent.status != AGENT_STATUS_ONLINE:
             raise CortenDeskError("The Windows agent must be online.")
-        if password and not config.allow_cli_password_rotation:
-            raise CortenDeskError("Stock CLI password rotation is disabled.")
         data = {
-            "func": "cortendesk_password" if password else "cortendesk_probe",
+            "func": "cortendesk_probe",
             "payload": {
                 "sha256": config.client_sha256,
                 "library_sha256": config.client_library_sha256,
@@ -179,10 +181,6 @@ class CortenDeskAction(CortenDeskView):
                 "expected_id": expected_id,
             },
         }
-        if password:
-            data["payload"].update(
-                password=password, allow_cli_password_rotation="true"
-            )
         result = asyncio.run(agent.nats_cmd(data, timeout=16))
         if not isinstance(result, dict):
             raise CortenDeskError(
@@ -270,76 +268,37 @@ class CortenDeskAction(CortenDeskView):
                     "A synchronized RustDesk password is unavailable."
                 )
             password = config.vault.decrypt(bytes(link.password)).decode("ascii")
+            due = expose(locked(agent, "rustdesk", request.user), request.user)
             _audit(
                 request,
                 agent,
                 AuditActionType.VIEW,
                 "Viewed the RustDesk unattended password.",
             )
-        return Response({"password": password})
+        response = Response({"password": password})
+        response["X-Rotation-Due"] = due.isoformat()
+        return response
 
     @sensitive_variables()
     def rotate(self, request, agent, config, scope, *, retry):
-        if not retry and not config.allow_cli_password_rotation:
-            raise CortenDeskError("Stock CLI password rotation is disabled.")
-        book = AddressBook(config, scope[2])
         with transaction.atomic():
             target, link = self.lock_link(request, agent, config, scope)
+            if link.pending_password:
+                raise CortenDeskError(
+                    "Complete any pre-upgrade pending operation before migrating."
+                )
+            row = locked(target, "rustdesk", request.user)
             if not retry:
-                if link.pending_password:
-                    raise CortenDeskError("Retry the pending RustDesk rotation first.")
-                book.check_shared()
-                self.rpc(target, config, expected_id=link.rustdesk_id)
-                link.pending_password = config.vault.encrypt(
-                    secrets.token_urlsafe(24).encode("ascii")
-                )
-                link.save(update_fields=["pending_password"])
-            else:
-                if not link.pending_password:
-                    raise CortenDeskError("There is no pending RustDesk rotation.")
-                if not link.endpoint_applied and not config.allow_cli_password_rotation:
+                if not config.allow_cli_password_rotation:
                     raise CortenDeskError("Stock CLI password rotation is disabled.")
-                book.check_shared()
-            pending = bytes(link.pending_password)
-            _audit(
-                request,
-                agent,
-                AuditActionType.MODIFY,
-                (
-                    "Requested RustDesk password rotation."
-                    if not retry
-                    else "Retried RustDesk password rotation."
-                ),
-            )
-
-        # Commit the candidate before sending it. A timeout or a worker crash
-        # leaves the same encrypted candidate available for a safe retry.
-        password = config.vault.decrypt(pending).decode("ascii")
-        with transaction.atomic():
-            target, link = self.lock_link(request, agent, config, scope)
-            if bytes(link.pending_password) != pending:
-                return
-            if not link.endpoint_applied:
-                self.rpc(
-                    target, config, expected_id=link.rustdesk_id, password=password
-                )
-                link.endpoint_applied = True
-                link.save(update_fields=["endpoint_applied"])
-
-        with transaction.atomic():
-            target, link = self.lock_link(request, agent, config, scope)
-            if bytes(link.pending_password) != pending:
-                return
-            book.sync_password(link.rustdesk_id, target.hostname, password)
-            link.password = pending
-            link.pending_password = b""
-            link.endpoint_applied = False
-            link.save(
-                update_fields=["password", "pending_password", "endpoint_applied"]
-            )
-            _audit(
-                request,
-                agent,
-                AuditActionType.MODIFY,
-                "Synchronized the RustDesk unattended password.",
-            )
+                start(row, request.user)
+            else:
+                if row.phase == "idle":
+                    raise CortenDeskError("There is no pending RustDesk operation.")
+                row.operator = request.user
+                row.retry_at = None
+                row.save()
+        advance(row.pk)
+        row.refresh_from_db()
+        if row.phase != "idle":
+            raise CortenDeskError("Waiting for the endpoint to confirm rotation.")

@@ -5,8 +5,12 @@ from checks.views import GetAddChecks
 
 from . import views
 from .cortendesk import CortenDeskDeploymentSettings
+from .groups import Groups
+from .jobs import Jobs
 
 urlpatterns = [
+    path("groups/", Groups.as_view()),
+    path("script-jobs/", Jobs.as_view()),
     path("cortendesk/", CortenDeskDeploymentSettings.as_view()),
     path("policies/", views.GetAddPolicies.as_view()),
     path("policies/<int:pk>/related/", views.GetRelated.as_view()),

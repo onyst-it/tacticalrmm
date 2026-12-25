@@ -1025,6 +1025,10 @@ def recover(request, agent_id: str) -> Response:
 def run_script(request, agent_id):
     agent = get_object_or_404(Agent, agent_id=agent_id)
     script = get_object_or_404(Script, pk=request.data["script"])
+    if request.data.get("queue_when_online") is True:
+        from automation.jobs import enqueue
+
+        return enqueue(request, [agent.pk], script, bulk=False)
     output = request.data["output"]
     args = request.data["args"]
     run_as_user: bool = request.data["run_as_user"]
@@ -1272,6 +1276,19 @@ def bulk(request):
 
     if not agents:
         return notify_error("No agents were found meeting the selected criteria")
+
+    if (
+        request.data.get("queue_when_online") is True
+        and request.data["mode"] == "script"
+    ):
+        from automation.jobs import enqueue
+
+        return enqueue(
+            request,
+            agents,
+            get_object_or_404(Script, pk=request.data["script"]),
+            bulk=True,
+        )
 
     AuditLog.audit_bulk_action(
         request.user,

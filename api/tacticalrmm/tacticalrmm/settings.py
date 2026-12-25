@@ -24,7 +24,7 @@ AUTH_USER_MODEL = "accounts.User"
 
 # latest release
 TRMM_VERSION = "1.6.1"
-ONYST_TRMM_REVISION = 8
+ONYST_TRMM_REVISION = 9
 ONYST_TRMM_VERSION = f"{TRMM_VERSION}.{ONYST_TRMM_REVISION}"
 
 # https://github.com/amidaware/tacticalrmm-web
@@ -210,7 +210,6 @@ if "GHACTIONS" in os.environ:
     REDIS_HOST = "localhost"
 
 if not DOCKER_BUILD:
-
     TRMM_ROOT_DOMAIN = get_root_domain(ALLOWED_HOSTS[0])
     frontend_domain = get_webdomain(CORS_ORIGIN_WHITELIST[0]).split(":")[0]
 

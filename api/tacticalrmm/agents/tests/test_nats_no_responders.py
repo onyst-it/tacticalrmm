@@ -173,8 +173,12 @@ class TestSyncScheduledTasksNoResponders(TransactionTestCase):
     @patch("tacticalrmm.nats_utils.asyncio.sleep", new_callable=AsyncMock)
     @patch("core.tasks.nats.connect", new_callable=AsyncMock)
     def test_sync_scheduled_tasks_disconnected_agent(self, nats_connect, nats_sleep):
+        from core.models import CoreSettings
         from core.tasks import sync_scheduled_tasks
 
+        # TransactionTestCase may follow a database flush. No dependency on
+        # a previous test seeding the singleton.
+        CoreSettings.objects.get_or_create()
         disconnected = baker.make_recipe("agents.online_agent", version="2.12.0")
         connected = baker.make_recipe("agents.online_agent", version="2.12.0")
         results = {}

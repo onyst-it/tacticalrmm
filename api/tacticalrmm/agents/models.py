@@ -46,8 +46,8 @@ from tacticalrmm.constants import (
     AgentTerminalShellChoices,
     CustomFieldType,
     DebugLogType,
-    FileTransferOperation,
     FileTransferConflictPolicy,
+    FileTransferOperation,
     FileTransferStatus,
     GoArch,
     PAAction,
@@ -710,10 +710,11 @@ class Agent(BaseAuditModel):
         history_pk: int = 0,
         run_as_user: bool = False,
         env_vars: list[str] = [],
+        approved_script=None,
     ) -> Any:
         from scripts.models import Script
 
-        script = Script.objects.get(pk=scriptpk)
+        script = approved_script or Script.objects.get(pk=scriptpk)
 
         # always override if set on script model
         if script.run_as_user:
@@ -918,8 +919,11 @@ class Agent(BaseAuditModel):
         )
 
     def get_checks_from_policies(self) -> "List[Check]":
-        from automation.models import Policy
+        from automation.models import AutomationGroup, Policy
 
+        if AutomationGroup.objects.filter(enabled=True).exists():
+            self.agentchecks.update(overridden_by_policy=False)
+            return Policy.get_policy_checks(self)
         # check if agent is blocking inheritance
         if self.block_policy_inheritance or self.agentchecks.exists():
             cache_key = f"agent_{self.agent_id}_checks"
@@ -943,8 +947,10 @@ class Agent(BaseAuditModel):
             return checks
 
     def get_tasks_from_policies(self) -> "List[AutomatedTask]":
-        from automation.models import Policy
+        from automation.models import AutomationGroup, Policy
 
+        if AutomationGroup.objects.filter(enabled=True).exists():
+            return Policy.get_policy_tasks(self)
         # check if agent is blocking inheritance
         if self.block_policy_inheritance:
             cache_key = f"agent_{self.agent_id}_tasks"
@@ -1321,6 +1327,34 @@ class CortenDeskLink(models.Model):
     password = models.BinaryField(default=bytes, editable=False)
     pending_password = models.BinaryField(default=bytes, editable=False)
     endpoint_applied = models.BooleanField(default=False)
+
+
+class WindowsOverview(models.Model):
+    agent = models.OneToOneField(Agent, on_delete=models.CASCADE)
+    ignore_bitlocker = models.BooleanField(default=False)
+    recovery_records = models.JSONField(default=list, editable=False)
+    recovery_updated = models.DateTimeField(null=True)
+    recovery_client = models.PositiveIntegerField(null=True)
+    report = models.JSONField(default=dict)
+    reported_at = models.DateTimeField(null=True)
+
+
+class ManagedRotation(models.Model):
+    agent = models.ForeignKey(Agent, on_delete=models.CASCADE)
+    kind = models.CharField(max_length=12)
+    client = models.PositiveIntegerField()
+    operator = models.ForeignKey("accounts.User", null=True, on_delete=models.SET_NULL)
+    due = models.DateTimeField(null=True, db_index=True)
+    active_id = models.CharField(max_length=32, blank=True)
+    pending_id = models.CharField(max_length=32, blank=True)
+    current_envelope = models.BinaryField(default=bytes, editable=False)
+    staged = models.BinaryField(default=bytes, editable=False)
+    phase = models.CharField(max_length=16, default="idle")
+    last_confirmed = models.DateTimeField(null=True)
+    retry_at = models.DateTimeField(null=True)
+
+    class Meta:
+        unique_together = (("agent", "kind"),)
 
 
 class AgentCustomField(models.Model):

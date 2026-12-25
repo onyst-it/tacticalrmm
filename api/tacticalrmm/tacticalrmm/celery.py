@@ -82,6 +82,11 @@ app.conf.beat_schedule = {
         "task": "core.tasks.cache_db_fields_task",
         "schedule": crontab(minute="*/3", hour="*"),
     },
+    "automation-due": {
+        "task": "automation.tasks.process_due",
+        "schedule": timedelta(seconds=60),
+        "options": {"expires": 55},
+    },
     "sync-scheduled-tasks": {
         "task": "core.tasks.sync_scheduled_tasks",
         "schedule": crontab(minute="*/2", hour="*"),

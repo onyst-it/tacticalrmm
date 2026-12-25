@@ -3,16 +3,16 @@ from dataclasses import replace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from accounts.models import Role, User
-from clients.models import Client, Site
 from cryptography.fernet import Fernet
 from django.utils import timezone
-from logs.models import AuditLog
 from rest_framework.test import APIRequestFactory, force_authenticate
 
+from accounts.models import Role, User
 from agents.cortendesk import AddressBook, CortenDeskConfig, CortenDeskError
 from agents.cortendesk_views import CortenDeskAction, CortenDeskStatus
 from agents.models import Agent, CortenDeskLink
+from clients.models import Client, Site
+from logs.models import AuditLog
 
 
 @pytest.fixture
@@ -109,10 +109,29 @@ def test_stock_link_and_launchers_work_with_rotation_disabled(pilot, configurati
         book.assert_not_called()
 
 
+def rotation_rpc(message, **kwargs):
+    if message["func"] == "cortendesk_probe":
+        return {"status": "ok", "id": "Pilot123"}
+    assert message["func"] == "managed_rotation"
+    p = message["payload"]
+    assert "password" not in p and p["expected_id"] == "Pilot123"
+    reply = dict(
+        rotation_id=p["rotation_id"],
+        status={"prepare": "prepared", "apply": "applied", "commit": "committed"}[
+            p["phase"]
+        ],
+    )
+    if p["phase"] == "prepare":
+        reply["candidate"] = "A" * 32
+    return reply
+
+
 @pytest.mark.django_db
 def test_rotation_resumes_book_sync_without_touching_the_endpoint(pilot):
+    from agents.models import ManagedRotation
+
     agent, operator, config = pilot
-    rpc = AsyncMock(return_value={"status": "ok", "id": "Pilot123"})
+    rpc = AsyncMock(side_effect=rotation_rpc)
     with (
         patch.object(Agent, "nats_cmd", rpc),
         patch.object(AddressBook, "check_shared"),
@@ -124,10 +143,10 @@ def test_rotation_resumes_book_sync_without_touching_the_endpoint(pilot):
     ):
         assert call(agent, operator, "link").status_code == 204
         assert call(agent, operator, "rotate").status_code == 409
-        link = CortenDeskLink.objects.get(agent=agent)
-        candidate = config.vault.decrypt(bytes(link.pending_password)).decode("ascii")
-        assert link.endpoint_applied
-        assert candidate not in str(link.pending_password)
+        row = ManagedRotation.objects.get(agent=agent)
+        assert row.phase == "sync"
+        assert config.vault.decrypt(bytes(row.staged)) == b"A" * 32
+        assert b"A" * 32 not in bytes(row.staged)
         assert call(agent, operator).data["state"] == "sync_pending"
         assert call(agent, operator, "reveal").status_code == 409
         with patch.object(
@@ -136,40 +155,44 @@ def test_rotation_resumes_book_sync_without_touching_the_endpoint(pilot):
             return_value=replace(config, allow_cli_password_rotation=False),
         ):
             assert call(agent, operator, "retry").status_code == 204
-
-        status = call(agent, operator)
-        assert status.data["state"] == "ready"
-        assert status.data["desktop_url"] == "rustdesk://connection/new/Pilot123"
-        assert (
-            status.data["web_url"] == "https://desk.example.test/webclient?id=Pilot123"
-        )
-        assert "password" not in status.data
-        revealed = call(agent, operator, "reveal")
-        assert revealed.data == {"password": candidate}
-        assert "no-store" in revealed["Cache-Control"]
         assert sync.call_args_list[0] == sync.call_args_list[1]
-        assert [call.args[0]["func"] for call in rpc.call_args_list] == [
-            "cortendesk_probe",
-            "cortendesk_probe",
-            "cortendesk_password",
+        assert [c.args[0]["payload"].get("phase") for c in rpc.call_args_list] == [
+            None,
+            "prepare",
+            "apply",
+            "commit",
         ]
-        assert rpc.call_args_list[0].args[0]["payload"]["api_server"] == (
-            "https://desk-client.example.test"
-        )
+        status = call(agent, operator).data
+        assert status["state"] == "ready" and status["rotation_due"] is None
+        assert status["desktop_url"] == "rustdesk://connection/new/Pilot123"
+        assert "password" not in status
+        result = call(agent, operator, "reveal")
         assert (
-            rpc.call_args_list[2].args[0]["payload"]["allow_cli_password_rotation"]
-            == "true"
+            result.data == {"password": "A" * 32}
+            and "no-store" in result["Cache-Control"]
         )
-        assert all(candidate not in str(entry) for entry in AuditLog.objects.values())
+        due = call(agent, operator).data["rotation_due"]
+        assert 86390 < (due - timezone.now()).total_seconds() <= 86400
+        assert call(agent, operator, "reveal").status_code == 200
+        assert call(agent, operator).data["rotation_due"] == due
+        assert all("A" * 32 not in str(entry) for entry in AuditLog.objects.values())
 
 
 @pytest.mark.django_db
 def test_ambiguous_endpoint_timeout_reuses_the_original_candidate(pilot):
     agent, operator, _ = pilot
-    ok = {"status": "ok", "id": "Pilot123"}
-    rpc = AsyncMock(side_effect=[ok, ok, "timeout", ok])
+    replies = []
+
+    def flaky(message, **kwargs):
+        resp = rotation_rpc(message, **kwargs)
+        if message["payload"].get("phase") == "apply":
+            replies.append(message)
+            if len(replies) == 1:
+                return "timeout"
+        return resp
+
     with (
-        patch.object(Agent, "nats_cmd", rpc),
+        patch.object(Agent, "nats_cmd", AsyncMock(side_effect=flaky)),
         patch.object(AddressBook, "check_shared"),
         patch.object(AddressBook, "sync_password"),
     ):
@@ -177,7 +200,7 @@ def test_ambiguous_endpoint_timeout_reuses_the_original_candidate(pilot):
         assert call(agent, operator, "rotate").status_code == 409
         assert call(agent, operator).data["state"] == "apply_pending"
         assert call(agent, operator, "retry").status_code == 204
-        assert rpc.call_args_list[2].args == rpc.call_args_list[3].args
+        assert len(replies) == 2 and replies[0] == replies[1]
 
 
 @pytest.mark.django_db

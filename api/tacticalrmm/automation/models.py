@@ -18,6 +18,48 @@ if TYPE_CHECKING:
     from checks.models import Check
 
 
+class AutomationGroup(models.Model):
+    """Additional tasks and checks. Never changes alert or patch policy ownership."""
+
+    name = models.CharField(max_length=120, unique=True)
+    enabled = models.BooleanField(default=False)
+    rules = models.JSONField(default=dict)
+    policies = models.ManyToManyField("Policy", related_name="automation_groups")
+    updated = models.DateTimeField(auto_now=True)
+
+
+class GroupSchedule(models.Model):
+    """Windows task names installed through an additive assignment."""
+
+    agent = models.ForeignKey("agents.Agent", on_delete=models.CASCADE)
+    task_pk = models.PositiveIntegerField()
+    task_name = models.CharField(max_length=255)
+
+    class Meta:
+        unique_together = (("agent", "task_pk"),)
+
+
+class ScriptJob(models.Model):
+    agent = models.ForeignKey("agents.Agent", on_delete=models.CASCADE)
+    operator = models.ForeignKey("accounts.User", on_delete=models.CASCADE)
+    script = models.ForeignKey("scripts.Script", on_delete=models.CASCADE)
+    history = models.OneToOneField(
+        "agents.AgentHistory", null=True, on_delete=models.SET_NULL
+    )
+    fingerprint = models.CharField(max_length=64)
+    site = models.PositiveIntegerField()
+    client = models.PositiveIntegerField()
+    bulk = models.BooleanField(default=False)
+    options = models.BinaryField(editable=False)
+    created = models.DateTimeField(auto_now_add=True)
+    expires = models.DateTimeField(null=True, db_index=True)
+    state = models.CharField(max_length=32, default="waiting", db_index=True)
+    attempts = models.PositiveIntegerField(default=0)
+    retry_limit = models.PositiveSmallIntegerField(default=3)
+    next_try = models.DateTimeField(db_index=True)
+    dispatched = models.DateTimeField(null=True)
+
+
 class Policy(BaseAuditModel):
     name = models.CharField(max_length=255, unique=True)
     desc = models.CharField(max_length=255, null=True, blank=True)
@@ -144,7 +186,11 @@ class Policy(BaseAuditModel):
             )
 
         # if this is the default policy for servers and workstations and skip the other calculations
-        if self.is_default_server_policy and self.is_default_workstation_policy:
+        if (
+            self.is_default_server_policy
+            and self.is_default_workstation_policy
+            and not self.automation_groups.filter(enabled=True).exists()
+        ):
             return Agent.objects.filter(models.Q(id__in=filtered_agents_ids))
 
         explicit_agents = (
@@ -201,6 +247,18 @@ class Policy(BaseAuditModel):
             .values_list("id", flat=True)
         )
 
+        from .groups import members
+
+        for group in self.automation_groups.filter(enabled=True):
+            filtered_agents_ids |= (
+                members(group.rules)
+                .filter(**agent_filter)
+                .exclude(id__in=excluded_agents_ids)
+                .exclude(site_id__in=excluded_sites_ids)
+                .exclude(site__client_id__in=excluded_clients_ids)
+                .values_list("id", flat=True)
+            )
+
         return Agent.objects.filter(
             models.Q(id__in=filtered_agents_ids)
             | models.Q(id__in=explicit_agents.only("id"))
@@ -219,7 +277,9 @@ class Policy(BaseAuditModel):
         tasks = []
 
         # Get policies applied to agent and agent site and client
-        policies = agent.get_agent_policies()
+        from .groups import effective
+
+        policies = effective(agent)
 
         processed_policies = []
 
@@ -238,7 +298,9 @@ class Policy(BaseAuditModel):
         agent_checks = list(agent.agentchecks.all())
 
         # Get policies applied to agent and agent site and client
-        policies = agent.get_agent_policies()
+        from .groups import effective
+
+        policies = effective(agent)
 
         # Used to hold the policies that will be applied and the order in which they are applied
         # Enforced policies are applied first

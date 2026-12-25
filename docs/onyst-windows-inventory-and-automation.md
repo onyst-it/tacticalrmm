@@ -1,0 +1,74 @@
+# Windows inventory, managed rotation and automation
+
+This is a candidate on the local feature/automation-scope-and-queue branches. Backend 1.6.1.9, dashboard 0.101.65.8 and agent 2.12.0.14 must be reviewed together. There is no signed release, production migration or endpoint pilot in this change.
+
+## Syncro System Info comparison
+
+All eight sections were visible together on the reference Windows server. The comparison used the field names only. No customer recovery values belong in this document, search, examples or logs.
+
+| Syncro section | TRMM Assets view | What it reports |
+| --- | --- | --- |
+| System Information | System Information | Tag as friendly name with hostname fallback, hostname, manufacturer, model, serial, PC form factor, WAN IP, last user, last boot, last check-in and power plan |
+| Operating System | OS | Name, architecture, build, display release, install date, activation status and underlying OS details |
+| Hardware | Hardware and detailed device tabs | Board product and manufacturer, BIOS date, CPU, total RAM, modules and graphics |
+| Storage | Storage and Disks | System partition free size and percentage, physical drive model, vendor and capacity |
+| BitLocker & TPM | BitLocker & TPM and Overview | TPM presence, readiness, spec, collection time, per-letter volume state, protection, encryption method and protector identifiers. Protected recovery records have separate access controls. |
+| Networking | Networking, Network Config and Network Adapters | Adapter name, description, type, MAC, IPv4 and IPv6, subnet, gateway, DNS servers, DHCP and lease timestamps |
+| Local Administrators | Local Administrators | Direct members of the built-in Administrators group by well-known SID, account type and name prefix. Nested groups are not expanded. A domain controller may report domain built-in membership. |
+| Antivirus | Antivirus | Security Center registrations, active Defender and supported installed products, versions where available. An installed product alone does not prove active protection. |
+
+The original 13 tabs are preserved. Seven additional summaries bring the total to 20 since OS already exists. A missing provider or missing version means unreported. It does not prove that the corresponding hardware or protection is absent.
+
+## Windows Overview
+
+The Custom Fields section has ONYST Local Admin PW, TPM Status, TPM Version, BitLocker C: Drive, BitLocker Keys and Ignore BitLocker Status. ScreenConnect GUID is omitted. The checkbox suppresses the Overview warning only. It does not suppress collection or change encryption.
+
+The Windows agent sends an authenticated report after service startup and every hour after a successful report. A delivery failure retries after five minutes. Permit only POST /api/v3/windows-overview/ on the agent gateway. The server determines the endpoint from the agent token. Confirm the route is allowed before delivery. No Syncro module or PowerShell script is used. The original script's commented ticket creation remains inactive.
+
+TPM readiness and encryption use the Windows [TPM provider](https://learn.microsoft.com/en-us/windows/win32/secprov/win32-tpm-isready) and [per-volume conversion state](https://learn.microsoft.com/en-us/windows/win32/secprov/getconversionstatus-win32-encryptablevolume). Encryption percentage alone is insufficient. Protector identifiers are metadata and cannot unlock the volume.
+
+### Recovery records
+
+Overview → BitLocker Keys → Add record accepts one drive letter, protector GUID and recovery password at a time. The browser seals the value with a dedicated RSA-OAEP SHA-256 public key before submission. The endpoint record is an array of drive, ID and ciphertext objects. The authenticated dashboard also accepts a batch of up to 50 sealed records. Existing IDs cannot be overwritten. Multiple protectors on the same drive and multiple drives are supported. Changing client blocks disclosure until the record is reviewed.
+
+The recovery record timestamp is separate from the inventory timestamp. The hourly inventory never copies a numerical recovery password. Previously escrowed recovery passwords are not imported automatically. Keep independent authorized recovery storage until every required protector has been reconciled and a recovery drill has passed. Do not interpret inventory success as a backup of the corresponding key.
+
+## Credential management
+
+Both credentials are opt-in. Use one pilot with independent console recovery first. Do not initialize devices without an independently verified credential recovery path.
+
+- The Windows account is the existing local account **onyst_admin.la**. No other username is a target. This feature does not create accounts, change group membership or disable built-in accounts. Domain controllers are excluded from local password setting.
+- The backend reads a protected file named by TRMM_MANAGED_ADMIN_FILE. The JSON object contains an operators array of authorized dashboard user IDs and an agents object mapping approved agent IDs to numeric client IDs. An operator also needs agent view and edit access. This scope gates protected BitLocker records as well.
+- The endpoint opt-in lives under HKLM\\SOFTWARE\\ONYST\\CredentialRotation in the native registry view. Use administrator-only write access. The DWORD switches adminEnabled and rustdeskEnabled default to off when absent. AdminRecipientSPKI is the base64 DER public key for the local administrator envelope. It must be pinned locally. Do not send private keys to an endpoint or the backend.
+- Use dedicated 3072- or 4096-bit RSA keys. The dashboard expects SPKI public PEM for record creation and a matching PKCS#8 private PEM for reveal. Keep the private key under operator control in protected storage. The key is imported into Web Crypto in the active browser and is never a request field. This requires trust in the dashboard code and browser. Never reuse a certificate-signing key. Test encryption and recovery independently before opting in.
+- RustDesk retains the existing pilot allowlist, administrator IDs, verified device ID, approved client and library hashes, CLI opt-in and CortenDesk address-book scope. The stock RustDesk CLI can expose the password in process audit data. Do not enable it without accepting this exposure. Finish previous server-generated pending rotations before migration. The updated agent does not accept the former direct password-setting RPC.
+- The backend issues no plaintext local administrator password. Only a sealed envelope is returned to the authorized dashboard session. A successful release of that envelope starts the timer, even if local decryption subsequently fails. The RustDesk dashboard already uses its existing dedicated operator-only reveal path.
+- A reveal or copy starts one 24-hour deadline for that credential. Subsequent views do not postpone it. Unrevealed credentials have no scheduled maximum age. A manual rotation or first initialization is an explicit exception. Each credential has a separate journal.
+- The worker observes reconnect events where the existing update listener is active. A one-minute Celery beat sweep covers online agents and missed events. After an unsuccessful rotation, retry backoff is three minutes unless the endpoint reconnects. Disabled operators and client changes stop processing.
+- Immediately before applying, query every non-listener Windows session, including locked and disconnected sessions. Defer on an onyst_admin.la login, uncertain session information, failed process query or observed RustDesk connection manager. A process check is a conservative indicator, not an authoritative remote-session lock. A new login could race with the final check. Validate the installed RustDesk build and session lifecycle on the pilot before rollout.
+
+### Interrupted rotation
+
+1. The server creates a unique operation ID. The agent generates the new candidate and writes a DPAPI-protected registry journal before returning its prepared response. Registry storage is flushed. A failed save stops the change.
+2. The server stores the staged encrypted record separately from the confirmed one. For local admin it receives only the public-key envelope. RustDesk requires the server vault for address book integration.
+3. Only after durable staging does the server request apply. The agent checks sessions, applies the same saved candidate and persists an applied receipt. It immediately returns the receipt. A disconnect retries the same operation and retrieves the receipt. It never chooses a second candidate for a retry.
+4. RustDesk must also synchronize with the approved address book. Failure at this stage retries only that sync. While confirmation is uncertain the dashboard withholds reveal.
+5. The backend promotes the confirmed record and acknowledges the operation. The agent clears the candidate on commit. An interrupted commit can be acknowledged again safely.
+6. A crash between the Windows password API succeeding and the local receipt being saved is different from a network interruption. The journal still holds the same candidate. A policy that prohibits reapplying it may require administrator recovery. Never delete the journal, replace a vault key or restore an older server snapshot independently during a pending change.
+
+## Automation
+
+- Settings → Automation Manager → Groups manages additive checks and scheduled tasks. Existing global, client, site and endpoint assignments still work. Patch and alert ownership remain on their original hierarchy. CortenDesk deployment scope is separate.
+- New groups default off. Choose one or more policies. Combine client, site, Windows/Linux/macOS, device type, literal hostname or OS substring, tag, explicit endpoints and a visible custom-field condition. Rules use AND. Field comparisons support exact text, booleans and membership of a multi-select field. All endpoints requires explicit selection. Preview lists up to 30 names and the count before policy exclusions. Preview does not freeze future membership.
+- Inheritance blocks, policy activity and exclusions apply. Duplicate policies apply once. When a Windows endpoint leaves a group the scheduler detaches its previously tracked task if no other assignment provides it. The shared task definition remains.
+- Right-click Run Script → Queue when online or Bulk Actions → Run Script → Queue for each endpoint. Default expiry is 168 hours, with zero meaning no expiry. Default connection retry limit is three. Offline time does not use a retry. Queue output goes to endpoint History. Server-side, collector and note modes remain immediate only.
+- Check Automation Manager → Script queue for the operator's last 500 jobs. Waiting jobs may be cancelled. A changed script, revoked permission or client/site move prevents dispatch. Never retry sent, unconfirmed automatically. Review endpoint History before requesting another run.
+
+## Pilot and rollback
+
+1. Back up the database, encryption configuration and previous images. Verify another administrator can recover the pilot. Check no legacy RustDesk rotation is pending.
+2. Apply the two additive database migrations on an isolated staging copy. Verify the agent gateway route, Celery beat, workers and role checks. Keep groups and credential opt-ins disabled until validated.
+3. Use a signed Windows test build on a non-domain-controller test device. Check TPM, both address families, administrator inventory, antivirus, two volumes and multiple protector IDs. Verify the uploaded encrypted records decrypt using the intended dedicated key. Test roles, client moves and stale reports.
+4. Test network loss at preparation, endpoint application, address-book sync and commit. Validate locked, disconnected and active sessions and a genuine RustDesk session. Test the 24-hour timer using a controlled clock in isolation. Never advance production clocks.
+5. Test an offline queue item with a harmless script on the pilot, cancellation, expiry and cross-client movement. Verify removal from a dynamic group removes its scheduled task without affecting another member.
+6. To roll back, pause new work, disable groups, allow tracked schedule removals to finish and reconcile all pending rotations and credential copies. Retain protected records and journals. Restore compatible application versions only after reconciling endpoint state. Never reverse migrations containing the only protected recovery records.

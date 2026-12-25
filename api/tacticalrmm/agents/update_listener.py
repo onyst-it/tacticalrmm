@@ -42,6 +42,10 @@ def enqueue_checkin(message):
     if match and int(match[1]) <= 2147483647:
         # Never trust a notification as authorization or as an installed version.
         reconcile_agent_checkin.apply_async(args=(int(match[1]), match[2]), expires=180)
+        if match[2] == "online":
+            from automation.tasks import process_due
+
+            process_due.apply_async(args=(int(match[1]),), expires=55)
 
 
 def listen():
