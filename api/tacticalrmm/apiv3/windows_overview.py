@@ -48,6 +48,8 @@ class Product(serializers.Serializer):
 
 
 class Report(serializers.Serializer):
+    admin_rotation_enabled = serializers.BooleanField(required=False)
+    rustdesk_rotation_enabled = serializers.BooleanField(required=False)
     administrators = Member(many=True, required=False, max_length=2048)
     antivirus = Product(many=True, required=False, max_length=64)
     release = serializers.CharField(max_length=100, required=False)

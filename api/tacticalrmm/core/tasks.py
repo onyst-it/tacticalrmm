@@ -338,8 +338,9 @@ def sync_scheduled_tasks(self) -> str:
                     data={"func": "delschedtask", "schedtaskpayload": payload},
                     timeout=10,
                 )
-                if result == "ok" or "The system cannot find the file specified" in str(
-                    result
+                if (
+                    result == "ok"
+                    or "The system cannot find the file specified" in str(result)
                 ):
                     await TaskResult.objects.filter(
                         agent=agent, task_id=task_id
@@ -701,8 +702,9 @@ def scheduled_task_runner():
         agent = task_result.agent
         run = False
 
-        if task_result.locked_at and task_result.locked_at > now - djangotime.timedelta(
-            seconds=55
+        if (
+            task_result.locked_at
+            and task_result.locked_at > now - djangotime.timedelta(seconds=55)
         ):
             # prevent race
             logger.error(

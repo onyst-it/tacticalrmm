@@ -87,7 +87,18 @@ def expose(row, user):
     return row.due
 
 
+def locally_enabled(row):
+    # Older agents and endpoints without an explicit opt-in must stay idle.
+    return WindowsOverview.objects.filter(
+        agent_id=row.agent_id,
+        reported_at__gte=timezone.now() - timedelta(hours=2),
+        report__contains={f"{row.kind}_rotation_enabled": True},
+    ).exists()
+
+
 def start(row, user):
+    if not locally_enabled(row):
+        raise CortenDeskError("Awaiting a recent endpoint rotation opt-in.")
     if row.phase != "idle":
         raise CortenDeskError("A change is already in progress.")
     row.pending_id = uuid.uuid4().hex
@@ -178,6 +189,8 @@ def advance(pk):
                     book.check_shared()
             if row.phase == "idle":
                 if row.kind == "rustdesk" and not config.allow_cli_password_rotation:
+                    return
+                if not locally_enabled(row):
                     return
                 start(row, user)
                 continue

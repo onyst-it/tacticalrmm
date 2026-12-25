@@ -179,6 +179,11 @@ def test_hourly_report_rejects_extra_material(setup):
 
 def test_ambiguous_apply_and_reveal_deadline(setup):
     user, a = setup
+    assert request(user, a, dict(action="initialize")).status_code == 409
+    assert not ManagedRotation.objects.exists()
+    WindowsOverview.objects.create(
+        agent=a, reported_at=timezone.now(), report={"admin_rotation_enabled": True}
+    )
     assert request(user, a, dict(action="initialize")).status_code == 202
     row = ManagedRotation.objects.get()
     rid = row.pending_id

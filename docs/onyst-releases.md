@@ -2,11 +2,13 @@
 
 Use `Major.Minor.Patch.Revision` in ONYST source tags, version displays, and signed release records. The first three fields follow the upstream version of the individual fork. The fourth starts at 1 for each upstream version and increases with each ONYST release. If a revision was signed, published, or withheld, advance to the next number. An upstream consolidation takes revision 0 on the new base, for example `2.12.1.0`. The first ONYST change on that base takes revision 1.
 
+The table tracks source versions. Deployment, signatures and pilot evidence are recorded separately in the protected host runbook. The 2.12.0.14 pilot stays outside the automatic release catalog.
+
 | Fork | Upstream base | ONYST version | Version source |
 | --- | --- | --- | --- |
-| TacticalRMM backend | `1.6.1` | `1.6.1.8` | `TRMM_VERSION` and `ONYST_TRMM_REVISION` in `api/tacticalrmm/tacticalrmm/settings.py` |
-| TacticalRMM dashboard | `0.101.65` | `0.101.65.7` | `version` and `onystRevision` in the dashboard's `package.json` |
-| TacticalRMM agent | `2.12.0` | `2.12.0.13` | `version` in the agent's `main.go` and the Windows package metadata |
+| TacticalRMM backend | `1.6.1` | `1.6.1.9` | `TRMM_VERSION` and `ONYST_TRMM_REVISION` in `api/tacticalrmm/tacticalrmm/settings.py` |
+| TacticalRMM dashboard | `0.101.65` | `0.101.65.8` | `version` and `onystRevision` in the dashboard's `package.json` |
+| TacticalRMM agent | `2.12.0` | `2.12.0.14` | `version` in the agent's `main.go` and the Windows package metadata |
 
 The dashboard shows the ONYST backend release next to Tactical RMM. Its tooltip shows both the upstream server version and the dashboard's own ONYST version. `GET /core/dashinfo/` exposes the application build as `onyst_trmm_version` and the upstream server version as `trmm_version`. `python manage.py get_config onystversion` prints the ONYST build. Upstream release notices and install-script compatibility use the original three-field settings. npm also uses the three-field dashboard package version.
 

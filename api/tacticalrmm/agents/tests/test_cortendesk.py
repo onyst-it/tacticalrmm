@@ -10,7 +10,7 @@ from rest_framework.test import APIRequestFactory, force_authenticate
 from accounts.models import Role, User
 from agents.cortendesk import AddressBook, CortenDeskConfig, CortenDeskError
 from agents.cortendesk_views import CortenDeskAction, CortenDeskStatus
-from agents.models import Agent, CortenDeskLink
+from agents.models import Agent, CortenDeskLink, WindowsOverview
 from clients.models import Client, Site
 from logs.models import AuditLog
 
@@ -56,6 +56,11 @@ def pilot(configuration):
         last_seen=timezone.now(),
         site=site,
         plat="windows",
+    )
+    WindowsOverview.objects.create(
+        agent=agent,
+        reported_at=timezone.now(),
+        report={"rustdesk_rotation_enabled": True},
     )
     role = Role.objects.create(
         name="Technician", can_list_agents=True, can_use_mesh=True
@@ -107,6 +112,20 @@ def test_stock_link_and_launchers_work_with_rotation_disabled(pilot, configurati
         assert probe["func"] == "cortendesk_probe"
         assert "password" not in probe["payload"]
         book.assert_not_called()
+
+
+@pytest.mark.django_db
+def test_missing_opt_in_keeps_existing_link_available(pilot):
+    from agents.models import ManagedRotation
+
+    agent, operator, _ = pilot
+    WindowsOverview.objects.filter(agent=agent).delete()
+    rpc = AsyncMock(side_effect=rotation_rpc)
+    with patch.object(Agent, "nats_cmd", rpc):
+        assert call(agent, operator, "link").status_code == 204
+        assert call(agent, operator, "rotate").status_code == 409
+        assert not ManagedRotation.objects.filter(agent=agent).exists()
+        rpc.assert_awaited_once()
 
 
 def rotation_rpc(message, **kwargs):

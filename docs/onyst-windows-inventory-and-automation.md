@@ -1,6 +1,6 @@
 # Windows inventory, managed rotation and automation
 
-This is a candidate on the local feature/automation-scope-and-queue branches. Backend 1.6.1.9, dashboard 0.101.65.8 and agent 2.12.0.14 must be reviewed together. There is no signed release, production migration or endpoint pilot in this change.
+Backend 1.6.1.9, dashboard 0.101.65.8 and agent 2.12.0.14 form a coordinated release. Before starting a new rotation, the backend checks for an explicit local opt-in in a Windows report received within the past two hours. Older agents and unconfigured endpoints remain idle. The endpoint checks its local setting again before acting. Pilot delivery leaves the shared release catalog unchanged.
 
 ## Syncro System Info comparison
 
