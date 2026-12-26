@@ -472,6 +472,7 @@ class CustomField(BaseAuditModel):
     )
     hide_in_ui = models.BooleanField(default=False)
     hide_in_summary = models.BooleanField(default=False)
+    allow_agent_write = models.BooleanField(default=False)
 
     class Meta:
         unique_together = (("model", "name"),)

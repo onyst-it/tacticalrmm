@@ -76,6 +76,20 @@ class CoreSerializer(HostedCoreMixin, serializers.ModelSerializer):
 
 
 class CustomFieldSerializer(serializers.ModelSerializer):
+    def validate(self, attrs):
+        from .field_access import protected_field
+
+        def current(name):
+            return attrs.get(name, getattr(self.instance, name, None))
+
+        if current("allow_agent_write") and (
+            current("model") != "agent" or protected_field(current("name") or "")
+        ):
+            raise serializers.ValidationError(
+                {"allow_agent_write": "Choose a non-sensitive agent custom field."}
+            )
+        return attrs
+
     class Meta:
         model = CustomField
         fields = "__all__"

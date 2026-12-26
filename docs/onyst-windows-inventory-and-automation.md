@@ -2,6 +2,8 @@
 
 Backend 1.6.1.9, dashboard 0.101.65.8 and agent 2.12.0.14 form a coordinated release. Before starting a new rotation, the backend checks for an explicit local opt-in in a Windows report received within the past two hours. Older agents and unconfigured endpoints remain idle. The endpoint checks its local setting again before acting. Pilot delivery leaves the shared release catalog unchanged.
 
+For the next candidate release, see [PowerShell writeback for Windows agents](onyst-powershell-writeback.md) for field permissions, managed rotation requests, signed recovery records and the gateway route.
+
 ## Syncro System Info comparison
 
 All eight sections were visible together on the reference Windows server. The comparison used the field names only. No customer recovery values belong in this document, search, examples or logs.

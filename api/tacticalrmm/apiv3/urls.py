@@ -3,9 +3,11 @@ from django.urls import path
 from automation.cortendesk import CortenDeskAgentPolicy
 
 from . import file_transfer_views, views
+from .asset_fields import AssetFields
 from .windows_overview import WindowsReport
 
 urlpatterns = [
+    path("asset-fields/", AssetFields.as_view(), name="agent_asset_fields"),
     path("windows-overview/", WindowsReport.as_view()),
     path("cortendesk-policy/", CortenDeskAgentPolicy.as_view()),
     path(
