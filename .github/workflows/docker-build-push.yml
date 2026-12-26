@@ -5,6 +5,7 @@ on:
       - "v*.*.*"
 jobs:
   docker:
+    if: github.repository == 'amidaware/tacticalrmm'
     name: Build and Push Docker Images
     runs-on: ubuntu-latest
     steps:

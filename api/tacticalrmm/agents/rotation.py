@@ -1,7 +1,7 @@
 """Endpoint-led rotation with durable escrow, apply receipt and final ack.
 
-No plaintext onyst_admin.la secret ever reaches TRMM. RustDesk still requires
-the existing server vault in order to synchronize its shared address book.
+The managed vault rewraps authorized records in memory for one browser session.
+RustDesk uses its separate vault for address-book synchronization.
 """
 
 import asyncio
@@ -28,6 +28,7 @@ from logs.models import AuditLog
 from tacticalrmm.constants import AGENT_STATUS_ONLINE, AuditActionType, AuditObjType
 from tacticalrmm.permissions import _has_perm, _has_perm_on_agent
 
+from . import overview_vault
 from .cortendesk import AddressBook, CortenDeskError
 from .models import Agent, CortenDeskLink, ManagedRotation, WindowsOverview
 
@@ -281,7 +282,15 @@ class SecurityOverview(APIView):
 
     def get(self, request, agent_id):
         agent = self.target(request, agent_id)
-        allowed = admin_allowed(request.user, agent)
+        eligible = admin_allowed(request.user, agent)
+        verified = eligible and overview_vault.verified(request)
+        managed = None
+        if verified:
+            try:
+                managed = overview_vault.public_spki()
+            except PermissionDenied:
+                pass
+        allowed = verified and bool(managed)
         row = ManagedRotation.objects.filter(
             agent=agent, kind="admin", client=agent.site.client_id
         ).first()
@@ -303,6 +312,8 @@ class SecurityOverview(APIView):
                 reported=info.reported_at if info else None,
                 editable=_has_perm(request, "can_edit_agent"),
                 operator=allowed,
+                relogin=eligible and not verified,
+                managed=managed,
                 state=row.phase if row else "unmanaged",
                 due=row.due if row else None,
                 updated=row.last_confirmed if row else None,
@@ -320,7 +331,7 @@ class SecurityOverview(APIView):
             )
             log(request.user, a, f"Ignore BitLocker status: {request.data['ignore']}")
             return Response(status=204)
-        if not admin_allowed(request.user, a):
+        if not admin_allowed(request.user, a) or not overview_vault.verified(request):
             raise PermissionDenied()
         if request.data.get("action") in ("recovery", "escrow"):
             info, _ = WindowsOverview.objects.select_for_update().get_or_create(agent=a)
@@ -328,7 +339,12 @@ class SecurityOverview(APIView):
                 raise PermissionDenied()
             if request.data["action"] == "recovery":
                 log(request.user, a, "Accessed sealed BitLocker recovery records.")
-                return Response(info.recovery_records)
+                return Response(
+                    overview_vault.for_session(
+                        request, a, info.recovery_records, admin=False
+                    )
+                )
+            overview_vault.public_spki()
             records = request.data.get("records")
             if not isinstance(records, list) or not 1 <= len(records) <= 50:
                 return Response(status=400)
@@ -375,6 +391,7 @@ class SecurityOverview(APIView):
         try:
             row = locked(a, "admin", request.user)
             if request.data.get("action") == "initialize" and not row.active_id:
+                overview_vault.public_spki()
                 start(row, request.user)
                 return Response(status=202)
             if request.data.get("action") == "reveal" and row.active_id:
@@ -384,14 +401,15 @@ class SecurityOverview(APIView):
                     a,
                     "Released a sealed local admin record to an authorized operator.",
                 )
+                record = dict(
+                    id=row.active_id,
+                    sealed=base64.b64encode(bytes(row.current_envelope)).decode(
+                        "ascii"
+                    ),
+                    due=due,
+                )
                 return Response(
-                    dict(
-                        id=row.active_id,
-                        sealed=base64.b64encode(bytes(row.current_envelope)).decode(
-                            "ascii"
-                        ),
-                        due=due,
-                    )
+                    overview_vault.for_session(request, a, [record], admin=True)[0]
                 )
         except CortenDeskError:
             pass

@@ -1,0 +1,35 @@
+[Unit]
+Description=Fetch tested TRMM API and dashboard release candidates
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/onyst-trmm-release/pull.py
+DynamicUser=yes
+StateDirectory=onyst-trmm-pull
+StateDirectoryMode=0700
+UMask=0077
+TimeoutStartSec=4min
+MemoryMax=384M
+TasksMax=12
+CPUQuota=50%
+Nice=15
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX AF_INET
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+InaccessiblePaths=-/opt -/etc/onyst -/var/lib/docker -/run/docker.sock -/run/containerd

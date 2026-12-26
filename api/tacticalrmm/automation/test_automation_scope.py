@@ -135,7 +135,28 @@ def test_offline_queue_expiry_and_confirmation(setup):
         run.assert_called_once()
 
 
-def test_two_drives_and_multiple_protectors(setup):
+@pytest.fixture
+def authorized_session(monkeypatch):
+    # Isolate the state-machine tests from the separate key/session suite.
+    from agents import overview_vault
+
+    monkeypatch.setattr(overview_vault, "verified", lambda request: True)
+    monkeypatch.setattr(overview_vault, "public_spki", lambda: "test-public-key")
+    monkeypatch.setattr(
+        overview_vault, "for_session", lambda request, agent, records, admin: records
+    )
+
+
+def test_operator_missing_verified_session(setup):
+    user, a = setup
+    status = request(user, a).data
+    assert status["relogin"] and not status["operator"] and not status["managed"]
+    for action in ("initialize", "reveal", "recovery", "escrow"):
+        assert request(user, a, dict(action=action)).status_code == 403
+    assert not ManagedRotation.objects.exists()
+
+
+def test_two_drives_and_multiple_protectors(setup, authorized_session):
     user, a = setup
     records = [
         dict(
@@ -177,7 +198,7 @@ def test_hourly_report_rejects_extra_material(setup):
     assert saved.report["tpm_ready"] is False
 
 
-def test_ambiguous_apply_and_reveal_deadline(setup):
+def test_ambiguous_apply_and_reveal_deadline(setup, authorized_session):
     user, a = setup
     assert request(user, a, dict(action="initialize")).status_code == 409
     assert not ManagedRotation.objects.exists()

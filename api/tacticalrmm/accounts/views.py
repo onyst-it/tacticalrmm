@@ -90,6 +90,14 @@ class CheckCredsV2(KnoxLoginView):
 
 
 class LoginViewV2(KnoxLoginView):
+    def get_post_response_data(self, request, token, instance):
+        result = super().get_post_response_data(request, token, instance)
+        if getattr(self, "_passed_totp", False):
+            from agents.overview_vault import mark_login
+
+            mark_login(request.user, instance)
+        return result
+
     permission_classes = (AllowAny,)
     throttle_classes = [LoginMinThrottle, LoginDayThrottle]
 
@@ -120,6 +128,7 @@ class LoginViewV2(KnoxLoginView):
             valid = True
         elif totp.verify(token, valid_window=10):
             valid = True
+            self._passed_totp = True
 
         if valid:
             login(request, user)
