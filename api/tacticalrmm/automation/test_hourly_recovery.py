@@ -10,6 +10,7 @@ from accounts.models import User
 from agents.models import WindowsOverview
 from apiv3.windows_overview import WindowsReport
 
+from .test_automation_scope import authorized_session  # noqa: F401
 from .test_automation_scope import request as call_view
 from .test_automation_scope import setup  # noqa: F401
 
@@ -59,6 +60,7 @@ def volume(letter, number, *protectors):
     )
 
 
+@pytest.mark.usefixtures("authorized_session")
 def test_hourly_merge_and_retention(recovery):
     operator, agent, signed, send = recovery
     volumes = [volume("C:", 1, 20), volume("D:", 2, 21, 22), volume("", 3, 23)]
