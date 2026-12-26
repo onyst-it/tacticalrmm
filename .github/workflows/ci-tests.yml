@@ -96,41 +96,7 @@ jobs:
           git archive --format=zip --output=backend.zip HEAD:api/tacticalrmm
           python -m zipfile -t backend.zip
           unzip -p backend.zip agents/overview_vault.py | grep 'def for_session'
-          if unzip -Z1 backend.zip | grep -E '(^|/)local_settings.py$|[.](pem|key)
-          sha256sum backend.zip | tee -a "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: backend
-          path: backend.zip
-          if-no-files-found: error
-          retention-days: 7
-
-  publish:
-    needs: test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master' && github.repository == 'onyst-it/tacticalrmm'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: backend
-      - name: Publish an immutable-by-convention candidate without replacing latest
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          tag="onyst-candidate-$GITHUB_SHA"
-          sha256sum backend.zip | tee -a "$GITHUB_STEP_SUMMARY"
-          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release download "$tag" --repo "$GITHUB_REPOSITORY" -p backend.zip -D existing
-            cmp backend.zip existing/backend.zip
-          else
-            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-              --prerelease --latest=false --title "ONYST backend candidate ${GITHUB_SHA:0:12}" \
-              --notes "Tested build from $GITHUB_SHA. Run $GITHUB_RUN_ID. Requires separate production approval." backend.zip
-          fi; then exit 1; fi
+          if unzip -Z1 backend.zip | grep -E '(^|/)local_settings.py$|[.](pem|key)$'; then exit 1; fi
           sha256sum backend.zip | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
