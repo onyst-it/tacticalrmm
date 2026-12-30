@@ -4,7 +4,7 @@ cluster: delivery
 universe: live
 status: verified
 verified_on: 2026-12-29
-revision: b2f24a7f6b13c10c8aa3644a30eff2b1c35c130f
+revision: ee1090416b186eb01fc18ec8dc12e7ef7af9c1cb
 entity: ops/release/pull.py
 ---
 
@@ -31,7 +31,7 @@ Joins two candidate archives to their reviewed metadata.
 
 ## Surfaces
 
-The release reader writes a receipt. A separate staging operation consumes it.
+The release reader writes a receipt. The site activator verifies it and skips unchanged runtime files.
 
 ## See
 
@@ -39,4 +39,4 @@ The release reader writes a receipt. A separate staging operation consumes it.
 - [ops/release/pull.py:228](../../../ops/release/pull.py#L228)
 - [ops/release/stage.py:30](../../../ops/release/stage.py#L30)
 - [ops/release/stage.py:38](../../../ops/release/stage.py#L38)
-- [.github/workflows/ci-tests.yml:100](../../../.github/workflows/ci-tests.yml#L100)
+- [.github/workflows/ci-tests.yml:103](../../../.github/workflows/ci-tests.yml#L103)

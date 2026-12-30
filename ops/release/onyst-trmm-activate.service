@@ -1,0 +1,12 @@
+[Unit]
+Description=Activate a verified TacticalRMM master pair with automatic recovery
+After=onyst-trmm-pull.service docker.service
+RequiresMountsFor=/opt /etc/onyst
+
+[Service]
+Type=oneshot
+WorkingDirectory=/usr/local/lib/onyst-trmm-release
+ExecStart=/usr/bin/python3 -E -s -B /usr/local/lib/onyst-trmm-release/activate.py
+UMask=0077
+TimeoutStartSec=18min
+Nice=10
