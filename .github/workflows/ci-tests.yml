@@ -50,6 +50,9 @@ jobs:
           sudo apt install -y redis
           redis-server --version
 
+      - name: Test release checks without production access
+        run: python -B -m unittest discover -s ops/release
+
       - name: Install requirements
         working-directory: api/tacticalrmm
         run: |
@@ -133,5 +136,5 @@ jobs:
           else
             gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
               --prerelease --latest=false --title "ONYST backend candidate ${GITHUB_SHA:0:12}" \
-              --notes "Tested build from $GITHUB_SHA. Run $GITHUB_RUN_ID. Requires separate production approval." backend.zip
+              --notes "Tested build from $GITHUB_SHA. Run $GITHUB_RUN_ID. Master authorizes automatic production activation after site checks." backend.zip
           fi

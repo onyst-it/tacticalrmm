@@ -227,7 +227,7 @@ def pull(root):
         print(part, info["commit"], info["build"], "verified")
     record = dict(components=pair, fingerprint=fingerprint(pair), checked=int(time()))
     atomic(receipt, json.dumps(record, sort_keys=True, indent=2).encode())
-    print("Verified pair", record["fingerprint"], "pending release approval")
+    print("Verified pair", record["fingerprint"], "ready for site checks")
 
 
 if __name__ == "__main__":
