@@ -2,8 +2,8 @@
 type: process
 universe: live
 status: verified
-verified_on: 2026-12-29
-revision: ee1090416b186eb01fc18ec8dc12e7ef7af9c1cb
+verified_on: 2026-12-30
+revision: 705621e3b4503b643ac063789740dc8126d25f98
 consumes: [../objects/delivery/pair.md]
 produces: [../objects/delivery/pair.md]
 ---
@@ -25,6 +25,10 @@ Cached packages alone must never authorize a deployment.
 3. Withdraw the old readiness marker before evaluating the pair. [ops/release/pull.py:208](../../ops/release/pull.py#L208)
 4. Write a new receipt after validation. [ops/release/pull.py:229](../../ops/release/pull.py#L229)
 5. Check the expected fingerprint and freshness when reading the receipt. [ops/release/stage.py:30](../../ops/release/stage.py#L30)
+6. Check the pinned activator for application drift and identical bytes. [ops/release/activate.py:35](../../ops/release/activate.py#L35)
+7. Recheck both GitHub masters before applying a changed pair. [ops/release/activate.py:18](../../ops/release/activate.py#L18)
+8. Respect the site hold and the workload and deployment locks before starting a bounded switch. [ops/release/activate.py:72](../../ops/release/activate.py#L72)
+9. Check the promotion and recovery evidence. [ops/release/promote.py:159](../../ops/release/promote.py#L159)
 
 ## If you change this
 

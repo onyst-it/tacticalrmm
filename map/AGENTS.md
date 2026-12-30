@@ -1,5 +1,7 @@
 # Tactical RMM backend system map
 
+A push or merge to master approves the tested application pair for production. Force pushes and deletion of master are blocked, including for admins. Use a revert commit to undo a change. Follow the [master release process](processes/candidate.md) before changing packaging or deployment.
+
 An asset is an `Agent`. Its `agent_id`, database primary key and MeshCentral node ID have separate roles. Agent Updates selects runtime versions. Windows Updates describes OS patches.
 
 | Question | Open |

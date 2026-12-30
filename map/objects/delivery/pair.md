@@ -3,8 +3,8 @@ type: object
 cluster: delivery
 universe: live
 status: verified
-verified_on: 2026-12-29
-revision: ee1090416b186eb01fc18ec8dc12e7ef7af9c1cb
+verified_on: 2026-12-30
+revision: 705621e3b4503b643ac063789740dc8126d25f98
 entity: ops/release/pull.py
 ---
 
@@ -22,7 +22,7 @@ The reader fingerprints the pair. Staging checks that fingerprint and receipt ag
 
 ## Connected to
 
-Joins two candidate archives to their reviewed metadata.
+A successful pull starts a separate, pinned site activator. It validates the pair and local baseline, skips unchanged files and stops on drift or an attempted fingerprint. Changing the privileged controller in source still requires an independent site review and installation.
 
 ## If you change this
 
@@ -35,6 +35,8 @@ The release reader writes a receipt. The site activator verifies it and skips un
 
 ## See
 
+- [.github/workflows/ci-tests.yml:137](../../../.github/workflows/ci-tests.yml#L137)
+- [ops/release/activate.py:28](../../../ops/release/activate.py#L28)
 - [ops/release/pull.py:208](../../../ops/release/pull.py#L208)
 - [ops/release/pull.py:228](../../../ops/release/pull.py#L228)
 - [ops/release/stage.py:30](../../../ops/release/stage.py#L30)
