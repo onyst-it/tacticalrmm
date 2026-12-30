@@ -1,0 +1,14 @@
+# Tactical RMM backend system map
+
+An asset is an `Agent`. Its `agent_id`, database primary key and MeshCentral node ID have separate roles. Agent Updates selects runtime versions. Windows Updates describes OS patches.
+
+| Question | Open |
+| --- | --- |
+| Inventory, access and history | [inventory](objects/inventory/_index.md) |
+| Policies and releases | [delivery](objects/delivery/_index.md) |
+| How does data move? | [Processes](processes/_index.md) |
+| What changes with it? | [Impact routes](effects/CONTEXT.md) |
+| What is verified? | [Map check](check.md) and the revision on the relevant card |
+| How do I extend this? | [Map contract](CONTEXT.md) and [schema](_meta/schema.md) |
+
+Start with one card, then follow its source link. For example, open [Asset identity](objects/inventory/asset.md). [Repository instructions](../AGENTS.md) cover code changes.
