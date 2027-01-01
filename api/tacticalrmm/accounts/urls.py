@@ -3,6 +3,7 @@ from django.urls import path
 from . import views
 
 urlpatterns = [
+    path("session/", views.DashboardSession.as_view()),
     path("users/", views.GetAddUsers.as_view()),
     path("<int:pk>/users/", views.GetUpdateDeleteUser.as_view()),
     path("sessions/<str:pk>/", views.DeleteActiveLoginSession.as_view()),

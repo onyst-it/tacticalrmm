@@ -9,6 +9,7 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 from django.shortcuts import get_object_or_404
 from django.utils import timezone as djangotime
+from knox.auth import TokenAuthentication
 from knox.models import AuthToken
 from knox.views import LoginView as KnoxLoginView
 from python_ipware import IpWare
@@ -50,6 +51,34 @@ from .serializers import (
     UserSerializer,
     UserUISerializer,
 )
+
+
+class SessionCheckAuthentication(TokenAuthentication):
+    def renew_token(self, auth_token):
+        # A tab checking its own deadline is not user activity.
+        pass
+
+
+class DashboardSession(APIView):
+    authentication_classes = (SessionCheckAuthentication,)
+    permission_classes = (IsAuthenticated,)
+
+    def finalize_response(self, *args, **kwargs):
+        response = super().finalize_response(*args, **kwargs)
+        response["Cache-Control"] = "private, no-store"
+        return response
+
+    def get(self, request):
+        user = request.user
+        if user.block_dashboard_login or user.is_installer_user or user.agent_id:
+            return Response(status=403)
+        expiry = request.auth.expiry
+        remaining = None
+        if expiry is not None:
+            remaining = int((expiry - djangotime.now()).total_seconds())
+            if remaining <= 0:
+                return Response(status=401)
+        return Response({"authenticated": True, "expires_in": remaining})
 
 
 class CheckCredsV2(KnoxLoginView):
