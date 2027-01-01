@@ -25,6 +25,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from accounts.models import User
 from logs.models import AuditLog
 from tacticalrmm.constants import AGENT_STATUS_ONLINE, AuditActionType, AuditObjType
 from tacticalrmm.permissions import _has_perm, _has_perm_on_agent
@@ -34,7 +35,7 @@ from .cortendesk import AddressBook, CortenDeskError
 from .models import Agent, CortenDeskLink, ManagedRotation, WindowsOverview
 
 
-def admin_allowed(user, agent):
+def admin_allowed(user, agent, *, automatic=False):
     # Management authority is separate from a request to read a stored record.
     path = os.environ.get("TRMM_MANAGED_ADMIN_FILE")
     if (
@@ -48,14 +49,52 @@ def admin_allowed(user, agent):
         return False
     try:
         cfg = json.loads(Path(path).read_text(encoding="utf-8"))
+        bindings = cfg.get("agents", {})
+        # A protected operator with edit access can supervise the native
+        # enrollment workflow. Never broaden manual or script permissions.
+        bound = bindings.get(agent.agent_id) == agent.site.client_id
+        if automatic:
+            bound = (
+                agent.plat == "windows"
+                and cfg.get("automatic_admin", True) is True
+                and (bound or agent.agent_id not in bindings)
+            )
         return (
             user.pk in cfg["operators"]
-            and cfg["agents"].get(agent.agent_id) == agent.site.client_id
+            and bound
             and _has_perm_on_agent(user, agent.agent_id)
             and _has_perm(SimpleNamespace(user=user), "can_edit_agent")
         )
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return False
+
+
+def enrollment_manager(agent):
+    """Pick an existing authorized manager, never the reporting agent or viewer."""
+    try:
+        policy = json.loads(Path(os.environ["TRMM_MANAGED_ADMIN_FILE"]).read_text())
+        ids = policy["operators"]
+        if (
+            policy.get("automatic_admin", True) is not True
+            or not isinstance(ids, list)
+            or not all(type(pk) is int and pk > 0 for pk in ids)
+        ):
+            return None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+    for user in User.objects.filter(pk__in=ids).select_related("role").order_by("pk"):
+        if admin_allowed(user, agent, automatic=True):
+            return user
+    return None
+
+
+def enrollment_binding(agent, *, recent=False):
+    reports = WindowsOverview.objects.filter(
+        agent=agent, report__admin_managed_client=agent.site.client_id
+    )
+    if recent:
+        reports = reports.filter(reported_at__gte=timezone.now() - timedelta(hours=2))
+    return reports.values_list("report__admin_binding", flat=True).first()
 
 
 def can_view_record(request, agent, *, admin):
@@ -105,7 +144,9 @@ def expose(row, user):
     if not row.due:
         # Reading must not transfer rotation authority to a view-only user.
         if row.kind == "admin" and not admin_allowed(user, row.agent):
-            if not admin_allowed(row.operator, row.agent):
+            if not admin_allowed(
+                row.operator, row.agent, automatic=bool(enrollment_binding(row.agent))
+            ):
                 raise CortenDeskError("An authorized rotation manager is required.")
             user = row.operator
         row.due = timezone.now() + timedelta(hours=24)
@@ -115,7 +156,7 @@ def expose(row, user):
 
 
 def locally_enabled(row):
-    # Older agents and endpoints without an explicit opt-in must stay idle.
+    # Require a recent native acknowledgment or the legacy local opt-in.
     return WindowsOverview.objects.filter(
         agent_id=row.agent_id,
         reported_at__gte=timezone.now() - timedelta(hours=2),
@@ -203,8 +244,11 @@ def advance(pk):
                 return
             payload = {}
             if row.kind == "admin":
-                if not admin_allowed(user, agent):
+                binding = enrollment_binding(agent, recent=True)
+                if not admin_allowed(user, agent, automatic=bool(binding)):
                     return
+                if binding:
+                    payload["admin_binding"] = binding
             else:
                 config, link, payload, book = rustdesk_context(row, user, agent)
                 if (
