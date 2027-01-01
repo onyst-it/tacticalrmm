@@ -4,7 +4,7 @@ cluster: delivery
 universe: live
 status: verified
 verified_on: 2027-01-01
-revision: fbd89ffeb6df679dc5521bafa7438fbf99fa9700
+revision: 3ff328ec6f28480bebafd3e0c68b682788b70683
 entity: ops/release/pull.py
 ---
 
@@ -18,9 +18,11 @@ The backend and dashboard can change independently. A review must identify exact
 
 ## Shape
 
-The reader fingerprints the pair. Staging checks that fingerprint and receipt age. The backend payload is restricted to the API tree.
+The reader fingerprints the pair. Each component records its commit, workflow run, archive digest and build identifier. The API build identifier is its four-part version. The dashboard identifier is the entry script named in the packaged HTML. Compare that filename with the script the browser actually loaded when investigating an outdated dashboard.
 
-For compatible additions, the controller records a separate digest of the migration sources in the protected attempt directory. Both rehearsal and live execution must return that digest. The previous application stays compatible with the committed columns if the code rolls back.
+Staging requires a matching fingerprint and a receipt less than 30 minutes old. The backend payload is restricted to the API tree.
+
+The migration policy accepts one linear chain in a single app with at most eight new migration files and sixteen nullable scalar fields. The separate exception for accounts 0045 and 0046 requires both reviewed files and their exact hashes. The controller checks the same migration digest at rehearsal and live execution. A later code rollback preserves committed additions and subsequent writes.
 
 ## Connected to
 
@@ -33,13 +35,16 @@ A successful pull starts a separate, pinned site activator. It validates the pai
 
 ## Surfaces
 
-The release reader writes a receipt. The site activator verifies it and skips unchanged runtime files.
+Follow the [activation process](../../processes/candidate.md) from readiness through verification. A ready pair can still be waiting for site checks. The controller records acceptance only after verifying the switched files and application health. An unchanged pair needs no switch.
 
 ## See
 
 - [ops/release/compatible.py:97](../../../ops/release/compatible.py#L97)
+- [ops/release/compatible.py:135](../../../ops/release/compatible.py#L135)
 - [ops/release/promote.py:285](../../../ops/release/promote.py#L285)
-
+- [ops/release/promote.py:346](../../../ops/release/promote.py#L346)
+- [ops/release/promote.py:358](../../../ops/release/promote.py#L358)
+- [ops/release/pull.py:138](../../../ops/release/pull.py#L138)
 - [.github/workflows/ci-tests.yml:137](../../../.github/workflows/ci-tests.yml#L137)
 - [ops/release/activate.py:28](../../../ops/release/activate.py#L28)
 - [ops/release/pull.py:208](../../../ops/release/pull.py#L208)
