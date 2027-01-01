@@ -8,3 +8,4 @@
 - [Windows Overview](overview.md) (verified)
 - [Live device status](presence.md) (verified)
 - [Managed rotation state](rotation.md) (verified)
+- [Dashboard session](session.md) (verified)

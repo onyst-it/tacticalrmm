@@ -12,6 +12,7 @@
 
 | Change | Cards to open | Focused check |
 | --- | --- | --- |
+| Validate a browser session | [Dashboard session](../objects/inventory/session.md) | [test_dashboard_session.py](../../api/tacticalrmm/accounts/test_dashboard_session.py) and the dashboard restore tests |
 | Register an endpoint | [Asset identity](../objects/inventory/asset.md) | [test_enrollment.py](../../api/tacticalrmm/apiv3/test_enrollment.py) |
 | Change an asset's site | [Asset identity](../objects/inventory/asset.md) → [Move selected assets](../processes/move.md) → [MeshCentral inventory binding](../objects/inventory/mesh.md) | [test_bulk_asset_edit.py](../../api/tacticalrmm/agents/tests/test_bulk_asset_edit.py) |
 | Reconcile client groups | [MeshCentral inventory binding](../objects/inventory/mesh.md) → [Move selected assets](../processes/move.md) | [test_mesh_inventory.py](../../api/tacticalrmm/core/tests/test_mesh_inventory.py) |
