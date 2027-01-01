@@ -15,6 +15,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from django.db import transaction
+from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
@@ -34,6 +35,7 @@ from .models import Agent, CortenDeskLink, ManagedRotation, WindowsOverview
 
 
 def admin_allowed(user, agent):
+    # Management authority is separate from a request to read a stored record.
     path = os.environ.get("TRMM_MANAGED_ADMIN_FILE")
     if (
         not path
@@ -54,6 +56,25 @@ def admin_allowed(user, agent):
         )
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return False
+
+
+def can_view_record(request, agent, *, admin):
+    # The same role applies to existing and future Windows assets. The vault
+    # separately verifies the operator's two-factor session on every release.
+    permission = (
+        "can_view_local_admin_password" if admin else "can_view_bitlocker_recovery_keys"
+    )
+    user = request.user
+    return bool(
+        agent.plat == "windows"
+        and user.is_active
+        and not user.is_installer_user
+        and not user.block_dashboard_login
+        and not user.agent_id
+        and _has_perm(request, "can_list_agents")
+        and _has_perm(request, permission)
+        and _has_perm_on_agent(user, agent.agent_id)
+    )
 
 
 def log(user, a, msg):
@@ -82,6 +103,11 @@ def expose(row, user):
     if row.phase not in ("idle", "ack"):
         raise CortenDeskError("Waiting for confirmation from the endpoint.")
     if not row.due:
+        # Reading must not transfer rotation authority to a view-only user.
+        if row.kind == "admin" and not admin_allowed(user, row.agent):
+            if not admin_allowed(row.operator, row.agent):
+                raise CortenDeskError("An authorized rotation manager is required.")
+            user = row.operator
         row.due = timezone.now() + timedelta(hours=24)
         row.operator = user
         row.save(update_fields=["due", "operator"])
@@ -282,15 +308,24 @@ class SecurityOverview(APIView):
 
     def get(self, request, agent_id):
         agent = self.target(request, agent_id)
-        eligible = admin_allowed(request.user, agent)
+        admin = can_view_record(request, agent, admin=True)
+        recovery = can_view_record(request, agent, admin=False)
+        eligible = admin or recovery
         verified = eligible and overview_vault.verified(request)
+        needs_approval = (
+            eligible
+            and not verified
+            and not overview_vault.approved_operator(request.user)
+        )
         managed = None
         if verified:
             try:
                 managed = overview_vault.public_spki()
             except PermissionDenied:
                 pass
-        allowed = verified and bool(managed)
+        unlocked = verified and bool(managed)
+        editable = _has_perm(request, "can_edit_agent")
+        manager = unlocked and admin and admin_allowed(request.user, agent)
         row = ManagedRotation.objects.filter(
             agent=agent, kind="admin", client=agent.site.client_id
         ).first()
@@ -300,7 +335,10 @@ class SecurityOverview(APIView):
                 {k: item[k] for k in ("drive", "volume", "id", "received") if k in item}
                 for item in info.recovery_records
             ]
-            if info and info.recovery_client == agent.site.client_id and allowed
+            if info
+            and info.recovery_client == agent.site.client_id
+            and recovery
+            and unlocked
             else []
         )
         return Response(
@@ -310,9 +348,16 @@ class SecurityOverview(APIView):
                 recorded=info.recovery_updated if records else None,
                 report=info.report if info else {},
                 reported=info.reported_at if info else None,
-                editable=_has_perm(request, "can_edit_agent"),
-                operator=allowed,
-                relogin=eligible and not verified,
+                editable=editable,
+                # Old dashboards have one switch for both fields and both writes.
+                operator=manager and recovery,
+                can_view_admin=unlocked and admin,
+                can_view_recovery=unlocked and recovery,
+                can_initialize_admin=manager,
+                can_add_recovery=unlocked and recovery and editable,
+                operator_approval_required=needs_approval,
+                relogin=eligible and not verified and not needs_approval,
+                vault_unavailable=verified and not managed,
                 managed=managed,
                 state=row.phase if row else "unmanaged",
                 due=row.due if row else None,
@@ -320,10 +365,62 @@ class SecurityOverview(APIView):
             )
         )
 
-    @transaction.atomic
     def post(self, request, agent_id):
-        a = self.target(request, agent_id, True)
-        if not _has_perm(request, "can_edit_agent"):
+        if not isinstance(request.data, dict):
+            return Response(status=400)
+        action = request.data.get("action")
+        reading = action in ("reveal", "recovery")
+        agent = None
+        try:
+            with transaction.atomic():
+                agent = self.target(request, agent_id, True)
+                if reading and "ignore" in request.data:
+                    response = Response(status=400)
+                else:
+                    response = self._update(request, agent)
+                if reading and response.status_code == 200:
+                    # No release or rotation deadline can commit without its audit.
+                    outcome = "released" if response.data else "no records"
+                    self._audit_read(request, agent, agent_id, action, outcome)
+        except (PermissionDenied, Http404):
+            if reading:
+                self._audit_read(request, agent, agent_id, action, "denied")
+            raise
+        except Exception:
+            if reading:
+                self._audit_read(request, agent, agent_id, action, "failed")
+            raise
+        # Conflicts can roll back a newly created rotation or a pending change.
+        # Write the refusal after that rollback so it remains in the audit log.
+        if reading and response.status_code != 200:
+            self._audit_read(request, agent, agent_id, action, "unavailable")
+        return response
+
+    @staticmethod
+    def _audit_read(request, agent, agent_id, action, outcome):
+        # Use canonical identity only. Never log request or response bodies,
+        # recipient material, recovery IDs, exception text or supplied path data.
+        if agent is None:
+            agent = (
+                Agent.objects.filter(agent_id=agent_id, plat="windows")
+                .only("hostname", "agent_id")
+                .first()
+            )
+        field = "Local admin password" if action == "reveal" else "BitLocker recovery"
+        AuditLog.objects.create(
+            username=request.user.username,
+            agent=agent.hostname if agent else None,
+            agent_id=agent.agent_id if agent else None,
+            action=AuditActionType.VIEW,
+            object_type=AuditObjType.AGENT,
+            message=f"Windows Overview - {field} request {outcome}.",
+        )
+
+    def _update(self, request, a):
+        action = request.data.get("action")
+        if action not in ("reveal", "recovery") and not _has_perm(
+            request, "can_edit_agent"
+        ):
             raise PermissionDenied()
         if type(request.data.get("ignore")) is bool:
             WindowsOverview.objects.update_or_create(
@@ -331,19 +428,33 @@ class SecurityOverview(APIView):
             )
             log(request.user, a, f"Ignore BitLocker status: {request.data['ignore']}")
             return Response(status=204)
-        if not admin_allowed(request.user, a) or not overview_vault.verified(request):
+        if action not in ("initialize", "reveal", "recovery", "escrow"):
+            return Response(status=400)
+        if not can_view_record(
+            request, a, admin=action in ("initialize", "reveal")
+        ) or not overview_vault.verified(request):
             raise PermissionDenied()
-        if request.data.get("action") in ("recovery", "escrow"):
-            info, _ = WindowsOverview.objects.select_for_update().get_or_create(agent=a)
-            if info.recovery_client and info.recovery_client != a.site.client_id:
-                raise PermissionDenied()
-            if request.data["action"] == "recovery":
-                log(request.user, a, "Accessed sealed BitLocker recovery records.")
+        if action == "initialize" and not admin_allowed(request.user, a):
+            raise PermissionDenied()
+        if action in ("recovery", "escrow"):
+            if action == "recovery":
+                info = (
+                    WindowsOverview.objects.select_for_update().filter(agent=a).first()
+                )
+                if not info or not info.recovery_records:
+                    return Response([])
+                if info.recovery_client != a.site.client_id:
+                    raise PermissionDenied()
                 return Response(
                     overview_vault.for_session(
                         request, a, info.recovery_records, admin=False
                     )
                 )
+            info, _ = WindowsOverview.objects.select_for_update().get_or_create(agent=a)
+            if (
+                info.recovery_client is not None or info.recovery_records
+            ) and info.recovery_client != a.site.client_id:
+                raise PermissionDenied()
             overview_vault.public_spki()
             records = request.data.get("records")
             if not isinstance(records, list) or not 1 <= len(records) <= 50:
@@ -390,17 +501,12 @@ class SecurityOverview(APIView):
             return Response(status=204)
         try:
             row = locked(a, "admin", request.user)
-            if request.data.get("action") == "initialize" and not row.active_id:
+            if action == "initialize" and not row.active_id:
                 overview_vault.public_spki()
                 start(row, request.user)
                 return Response(status=202)
-            if request.data.get("action") == "reveal" and row.active_id:
+            if action == "reveal" and row.active_id:
                 due = expose(row, request.user)
-                log(
-                    request.user,
-                    a,
-                    "Released a sealed local admin record to an authorized operator.",
-                )
                 record = dict(
                     id=row.active_id,
                     sealed=base64.b64encode(bytes(row.current_envelope)).decode(

@@ -113,6 +113,8 @@ class Role(BaseAuditModel):
     can_uninstall_agents = models.BooleanField(default=False)
     can_update_agents = models.BooleanField(default=False)
     can_edit_agent = models.BooleanField(default=False)
+    can_view_local_admin_password = models.BooleanField(default=False)
+    can_view_bitlocker_recovery_keys = models.BooleanField(default=False)
     can_manage_procs = models.BooleanField(default=False)
     can_view_eventlogs = models.BooleanField(default=False)
     can_send_cmd = models.BooleanField(default=False)

@@ -29,6 +29,23 @@ The Windows agent sends an authenticated report after service startup and every 
 
 TPM readiness and encryption use the Windows [TPM provider](https://learn.microsoft.com/en-us/windows/win32/secprov/win32-tpm-isready) and [per-volume conversion state](https://learn.microsoft.com/en-us/windows/win32/secprov/getconversionstatus-win32-encryptablevolume). Encryption percentage alone is insufficient. Protector identifiers are metadata and cannot unlock the volume.
 
+### Windows Overview permissions
+
+The `accounts.0045_overview_view_roles` migration adds two independent permissions. It creates unassigned, read-only roles with the same names when those names are available. A pre-existing role with a matching name keeps its permissions. Check the actual flags before assigning a role.
+
+In **Settings → Permissions Manager**, edit the user's role under **Windows Overview**. A user has one role. To keep existing access and add both permissions, enable both on the same role. Review all members of a shared role before saving. The two initial viewer roles include list access for navigation. Limit client or site visibility as appropriate before assigning them. TRMM treats an empty client and site selection as unrestricted visibility.
+
+| Permission | Allows | Additional conditions |
+| --- | --- | --- |
+| View Local Admin Password | Request a confirmed password for the device's current client | The first release starts the 24-hour rotation deadline. A viewer cannot take over the rotation worker's authority. |
+| View BitLocker Recovery Keys | Request stored recovery records for the current client | Manual entry also requires Edit Agents. Missing records and a lack of access are separate states. |
+
+Superuser accounts and roles marked Super User inherit both permissions. Viewing follows existing Windows asset visibility, including new registrations. No separate switch on an asset grants view access. List Agents, vault operator approval and a verified TRMM two-factor session are still required. The agent, installer accounts and general API tokens cannot use this dashboard session. A role cannot create a password or a recovery record.
+
+Filter the audit log for **View Object** and **Windows Overview** to review explicit requests. An event records the user, target, timestamp, field and outcome. A release means the server returned a sealed record. It cannot confirm a successful local decryption. A dashboard refresh does not release a record. Denials, unavailable records and failures remain distinct. Never include response bodies, passwords or recovery codes in an audit log.
+
+This change requires a database migration. Rehearse it with disposable data, check role name collisions, test both role combinations and test that a client transfer denies the previous client's records. Coordinate the backend and dashboard before activation.
+
 ### Recovery records and workgroup PCs
 
 The agent checks every volume Windows exposes through Win32_EncryptableVolume on startup and at each hourly inventory, including mounted volumes without a drive letter. Windows [GetKeyProtectors](https://learn.microsoft.com/en-us/windows/win32/secprov/getkeyprotectors-win32-encryptablevolume) distinguishes numerical recovery protector IDs from TPM, startup and other protector IDs. A missing query result is unknown. A count of zero on an encrypted drive is a warning. Coverage follows stable identifiers across drive letter changes.
@@ -46,9 +63,9 @@ TRMM can accept existing encrypted recovery records without AD DS or Entra ID. I
 Both credentials are opt-in. Use one pilot with independent console recovery first. Do not initialize devices without an independently verified credential recovery path.
 
 - The Windows account is the existing local account **onyst_admin.la**. No other username is a target. This feature does not create accounts, change group membership or disable built-in accounts. Domain controllers are excluded from local password setting.
-- The backend reads a protected file named by TRMM_MANAGED_ADMIN_FILE. The JSON object contains an operators array of authorized dashboard user IDs and an agents object mapping approved agent IDs to numeric client IDs. An operator also needs agent view and edit access. This scope gates protected BitLocker records as well.
+- The protected file named by TRMM_MANAGED_ADMIN_FILE contains approved vault operator IDs. The separate device-to-client mapping still governs password management and the trusted signed-record source. Viewing existing records follows the role and client checks above.
 - The endpoint opt-in lives under HKLM\\SOFTWARE\\ONYST\\CredentialRotation in the native registry view. Use administrator-only write access. The DWORD switches adminEnabled and rustdeskEnabled default to off when absent. AdminRecipientSPKI is the base64 DER public key for the local administrator envelope. It must be pinned locally. Do not send private keys to an endpoint or the backend.
-- Use dedicated 3072- or 4096-bit RSA keys. The dashboard expects SPKI public PEM for record creation and a matching PKCS#8 private PEM for reveal. Keep the private key under operator control in protected storage. The key is imported into Web Crypto in the active browser and is never a request field. This requires trust in the dashboard code and browser. Never reuse a certificate-signing key. Test encryption and recovery independently before opting in.
+- The managed vault supplies the public key for manual entry and wraps authorized records for one browser session. Keep vault keys in protected storage, separate from code-signing keys. Verify the restore procedure with isolated test records before relying on recovery.
 - RustDesk retains the existing pilot allowlist, administrator IDs, verified device ID, approved client and library hashes, CLI opt-in and CortenDesk address-book scope. The stock RustDesk CLI can expose the password in process audit data. Do not enable it without accepting this exposure. Finish previous server-generated pending rotations before migration. The updated agent does not accept the former direct password-setting RPC.
 - The backend issues no plaintext local administrator password. Only a sealed envelope is returned to the authorized dashboard session. A successful release of that envelope starts the timer, even if local decryption subsequently fails. The RustDesk dashboard already uses its existing dedicated operator-only reveal path.
 - A reveal or copy starts one 24-hour deadline for that credential. Subsequent views do not postpone it. Unrevealed credentials have no scheduled maximum age. A manual rotation or first initialization is an explicit exception. Each credential has a separate journal.

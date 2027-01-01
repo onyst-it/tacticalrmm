@@ -1,0 +1,214 @@
+"""Role boundaries and audit durability using synthetic records only."""
+
+import json
+from importlib import import_module
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import pytest
+from django.apps import apps
+from django.core.cache import cache
+from django.db import connection
+from django.utils import timezone
+from rest_framework.exceptions import PermissionDenied
+from rest_framework.test import APIRequestFactory, force_authenticate
+
+from accounts.models import Role, User
+from accounts.serializers import RoleSerializer
+from agents import overview_vault as vault
+from agents.models import Agent, ManagedRotation, WindowsOverview
+from agents.rotation import SecurityOverview
+from clients.models import Client, Site
+from logs.models import AuditLog
+from tacticalrmm.constants import AuditActionType
+
+pytestmark = pytest.mark.django_db
+ADMIN = "View Local Admin Password"
+RECOVERY = "View BitLocker Recovery Keys"
+
+
+def call(user, agent, action=None, **extra):
+    factory = APIRequestFactory()
+    request = (
+        factory.get("/")
+        if action is None
+        else factory.post("/", {"action": action, **extra}, format="json")
+    )
+    force_authenticate(request, user=user)
+    return SecurityOverview.as_view()(request, agent_id=agent.agent_id)
+
+
+def events(user):
+    return AuditLog.objects.filter(
+        action=AuditActionType.VIEW,
+        username=user.username,
+        message__startswith="Windows Overview - ",
+    ).order_by("pk")
+
+
+@pytest.fixture
+def device(tmp_path, monkeypatch):
+    cache.clear()
+    owner = User.objects.create(username="test-manager", is_superuser=True)
+    agent = Agent.objects.create(
+        hostname="Synthetic",
+        agent_id="test-overview-windows-asset",
+        site=Site.objects.create(client=Client.objects.create(name="Unit"), name="Lab"),
+    )
+    policy = tmp_path / "policy.json"
+    policy.write_text(
+        json.dumps(
+            {"operators": [owner.pk], "agents": {agent.agent_id: agent.site.client_id}}
+        )
+    )
+    monkeypatch.setenv("TRMM_MANAGED_ADMIN_FILE", str(policy))
+    monkeypatch.setattr(vault, "verified", lambda request: True)
+    monkeypatch.setattr(vault, "public_spki", lambda: "test-public")
+    monkeypatch.setattr(
+        vault, "for_session", lambda request, agent, records, admin: records
+    )
+    ManagedRotation.objects.create(
+        agent=agent,
+        client=agent.site.client_id,
+        operator=owner,
+        kind="admin",
+        active_id="a" * 32,
+        current_envelope=b"test-envelope",
+        last_confirmed=timezone.now(),
+    )
+    WindowsOverview.objects.create(
+        agent=agent,
+        reported_at=timezone.now(),
+        recovery_client=agent.site.client_id,
+        recovery_records=[{"drive": "C:", "id": "fixture-id", "sealed": "fixture-box"}],
+    )
+    return owner, agent
+
+
+def test_roles_are_unassigned_and_migration_preserves_existing_permissions():
+    migration = import_module("accounts.migrations.0045_overview_view_roles")
+    for name, admin in ((ADMIN, True), (RECOVERY, False)):
+        role = Role.objects.get(name=name)
+        assert not role.users.exists()
+        data = RoleSerializer(role).data
+        assert data["can_view_local_admin_password"] is admin
+        assert data["can_view_bitlocker_recovery_keys"] is not admin
+        assert data["can_list_agents"] and not data["can_edit_agent"]
+        assert not role.is_superuser
+    Role.objects.filter(name=ADMIN).update(can_view_local_admin_password=False)
+    migration.add_view_roles(apps, SimpleNamespace(connection=connection))
+    assert not Role.objects.get(name=ADMIN).can_view_local_admin_password
+
+
+@pytest.mark.parametrize("name,admin", [(ADMIN, True), (RECOVERY, False)])
+def test_one_permission_never_grants_the_other_or_editing(device, name, admin):
+    manager, agent = device
+    viewer = User.objects.create(username="reader", role=Role.objects.get(name=name))
+    status = call(viewer, agent).data
+    assert status["can_view_admin"] is admin
+    assert status["can_view_recovery"] is not admin
+    assert not status["operator"] and not status["can_initialize_admin"]
+    assert not status["can_add_recovery"] and not status["editable"]
+    assert bool(status["records"]) is not admin
+    assert "fixture-box" not in str(status)
+    assert not events(viewer).exists()
+    for action in ("initialize", "escrow"):
+        assert call(viewer, agent, action).status_code == 403
+    for action in ("reveal", "recovery"):
+        expected = 200 if (action == "reveal") == admin else 403
+        assert (
+            call(viewer, agent, action, recipient="test-recipient").status_code
+            == expected
+        )
+    row = ManagedRotation.objects.get(agent=agent)
+    assert row.operator == manager and bool(row.due) is admin
+    audits = list(events(viewer))
+    assert len(audits) == 2
+    assert "Local admin password" in audits[0].message
+    assert "BitLocker recovery" in audits[1].message
+    assert ("released" in audits[0].message) is admin
+    assert ("denied" in audits[1].message) is admin
+    for audit in audits:
+        assert audit.agent == agent.hostname and audit.agent_id == agent.agent_id
+        assert not audit.debug_info and not audit.before_value and not audit.after_value
+        assert "fixture" not in audit.message and "test-recipient" not in audit.message
+
+
+@pytest.mark.parametrize("mode", ["user", "role", "combined", "edit-only"])
+def test_existing_and_new_assets_use_effective_role_without_a_device_list(device, mode):
+    owner, agent = device
+    role = Role.objects.create(
+        name="Scoped user",
+        can_list_agents=True,
+        is_superuser=mode == "role",
+        can_view_local_admin_password=mode == "combined",
+        can_view_bitlocker_recovery_keys=mode == "combined",
+        can_edit_agent=mode == "edit-only",
+    )
+    user = (
+        owner if mode == "user" else User.objects.create(username="second", role=role)
+    )
+    fresh = Agent.objects.create(
+        hostname="New", agent_id="new-windows-test", site=agent.site
+    )
+    for target in (agent, fresh):
+        status = call(user, target).data
+        assert status["can_view_admin"] is (mode != "edit-only")
+        assert status["can_view_recovery"] is (mode != "edit-only")
+        assert status["can_add_recovery"] is (mode in ("user", "role"))
+    assert not WindowsOverview.objects.filter(agent=fresh).exists()
+    assert not ManagedRotation.objects.filter(agent=fresh).exists()
+    expected = 403 if mode == "edit-only" else 200
+    for action in ("reveal", "recovery"):
+        assert call(user, agent, action).status_code == expected
+
+
+def test_denial_or_rollback_does_not_change_rotation_or_erase_audit(device):
+    user, agent = device
+    with patch.object(
+        vault, "for_session", side_effect=PermissionDenied("test-private")
+    ):
+        assert call(user, agent, "reveal").status_code == 403
+    assert not ManagedRotation.objects.get(agent=agent).due
+    ManagedRotation.objects.filter(agent=agent).update(phase="prepare")
+    assert call(user, agent, "reveal").status_code == 409
+    with patch.object(vault, "verified", return_value=False):
+        assert call(user, agent).data["relogin"]
+        assert call(user, agent, "recovery").status_code == 403
+    assert [entry.message.split()[-1] for entry in events(user)] == [
+        "denied.",
+        "unavailable.",
+        "denied.",
+    ]
+
+
+def test_audit_failure_rolls_back_admin_deadline(device):
+    user, agent = device
+    with patch.object(AuditLog.objects, "create", side_effect=RuntimeError("test")):
+        with pytest.raises(RuntimeError):
+            call(user, agent, "reveal")
+    assert not ManagedRotation.objects.get(agent=agent).due
+
+
+def test_client_move_and_scope_are_enforced_even_with_both_permissions(device):
+    user, agent = device
+    reader = Role.objects.create(
+        name="Other client",
+        can_list_agents=True,
+        can_view_local_admin_password=True,
+        can_view_bitlocker_recovery_keys=True,
+    )
+    reader.can_view_clients.add(agent.site.client)
+    other = User.objects.create(username="other", role=reader)
+    agent.site = Site.objects.create(
+        client=Client.objects.create(name="Elsewhere"), name="Other"
+    )
+    agent.save()
+    assert call(other, agent).status_code == 403
+    assert call(other, agent, "recovery").status_code == 403
+    assert "denied" in events(other).get().message
+    assert not call(user, agent).data["records"]
+    assert call(user, agent, "recovery").status_code == 403
+    assert call(user, agent, "reveal").status_code == 409
+    WindowsOverview.objects.filter(agent=agent).update(recovery_client=None)
+    assert call(user, agent, "recovery").status_code == 403

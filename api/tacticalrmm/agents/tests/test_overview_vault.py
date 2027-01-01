@@ -62,7 +62,7 @@ def test_recipient_and_device_binding():
     )
     sealed = storage.public_key().encrypt(b"fixture", mode)
     records = [{"id": "test", "sealed": base64.b64encode(sealed).decode()}]
-    with patch("agents.rotation.admin_allowed", return_value=True), patch.object(
+    with patch("agents.rotation.can_view_record", return_value=True), patch.object(
         vault, "vault", return_value=storage
     ):
         with pytest.raises(PermissionDenied):

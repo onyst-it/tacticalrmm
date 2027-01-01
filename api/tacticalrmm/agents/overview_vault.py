@@ -16,6 +16,14 @@ from knox.models import AuthToken
 from rest_framework.exceptions import PermissionDenied
 
 
+def approved_operator(user):
+    try:
+        policy = json.loads(Path(os.environ["TRMM_MANAGED_ADMIN_FILE"]).read_text())
+        return user.pk in policy["operators"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
 def marker(user, session):
     if (
         not isinstance(session, AuthToken)
@@ -28,10 +36,8 @@ def marker(user, session):
         or user.is_installer_user
         or user.block_dashboard_login
         or user.agent_id
+        or not approved_operator(user)
     ):
-        raise PermissionDenied()
-    policy = json.loads(Path(os.environ["TRMM_MANAGED_ADMIN_FILE"]).read_text())
-    if user.pk not in policy["operators"]:
         raise PermissionDenied()
     stamp = salted_hmac(
         "onyst-overview-mfa",
@@ -97,9 +103,9 @@ def public_spki():
 
 @sensitive_variables()
 def for_session(request, agent, records, *, admin):
-    from .rotation import admin_allowed
+    from .rotation import can_view_record
 
-    if not admin_allowed(request.user, agent) or not verified(request):
+    if not can_view_record(request, agent, admin=admin) or not verified(request):
         raise PermissionDenied()
     try:
         encoded = request.data["recipient"]
