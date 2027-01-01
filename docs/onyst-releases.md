@@ -6,7 +6,7 @@ The table tracks source versions. Deployment, signatures and pilot evidence are 
 
 | Fork | Upstream base | ONYST version | Version source |
 | --- | --- | --- | --- |
-| TacticalRMM backend | `1.6.1` | `1.6.1.12` | `TRMM_VERSION` and `ONYST_TRMM_REVISION` in `api/tacticalrmm/tacticalrmm/settings.py` |
+| TacticalRMM backend | `1.6.1` | `1.6.1.13` | `TRMM_VERSION` and `ONYST_TRMM_REVISION` in `api/tacticalrmm/tacticalrmm/settings.py` |
 | TacticalRMM dashboard | `0.101.65` | `0.101.65.11` | `version` and `onystRevision` in the dashboard's `package.json` |
 | TacticalRMM agent | `2.12.0` | `2.12.0.15` | `version` in the agent's `main.go` and the Windows package metadata |
 

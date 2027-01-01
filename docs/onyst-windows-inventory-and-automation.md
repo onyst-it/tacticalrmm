@@ -33,6 +33,10 @@ TPM readiness and encryption use the Windows [TPM provider](https://learn.micros
 
 The `accounts.0045_overview_view_roles` migration adds two independent permissions. It creates unassigned, read-only roles with the same names when those names are available. A pre-existing role with a matching name keeps its permissions. Check the actual flags before assigning a role.
 
+Apply through `accounts.0046_overview_role_defaults` before resuming role edits. This migration keeps both PostgreSQL defaults false when older application code inserts a role. It leaves existing permissions and memberships unchanged. Rehearse the upgrade and confirm that an insert using the previous model gets neither permission.
+
+For an application rollback, keep the expanded schema in place. Reversing 0045 removes permission values and retains the role names. A later upgrade deliberately leaves those names unprivileged. If a database rollback is necessary, preserve the assignment and permission audit and verify the restored roles separately.
+
 In **Settings → Permissions Manager**, edit the user's role under **Windows Overview**. A user has one role. To keep existing access and add both permissions, enable both on the same role. Review all members of a shared role before saving. The two initial viewer roles include list access for navigation. Limit client or site visibility as appropriate before assigning them. TRMM treats an empty client and site selection as unrestricted visibility.
 
 | Permission | Allows | Additional conditions |

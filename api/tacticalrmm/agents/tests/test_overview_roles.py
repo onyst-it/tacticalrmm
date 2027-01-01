@@ -9,6 +9,7 @@ import pytest
 from django.apps import apps
 from django.core.cache import cache
 from django.db import connection
+from django.db.migrations.executor import MigrationExecutor
 from django.utils import timezone
 from knox.models import AuthToken
 from rest_framework.exceptions import PermissionDenied
@@ -85,6 +86,18 @@ def device(tmp_path, monkeypatch):
         recovery_records=[{"drive": "C:", "id": "fixture-id", "sealed": "fixture-box"}],
     )
     return owner, agent
+
+
+def test_previous_backend_can_create_roles_without_overview_access():
+    state = MigrationExecutor(connection).loader.project_state(
+        [("accounts", "0044_copy_mesh_permission_to_file_browser")]
+    )
+    previous = state.apps.get_model("accounts", "Role")
+    old_role = previous.objects.create(name="Prior application", can_list_agents=True)
+    role = Role.objects.get(pk=old_role.pk)
+    assert role.can_list_agents
+    assert not role.can_view_local_admin_password
+    assert not role.can_view_bitlocker_recovery_keys
 
 
 def test_roles_are_unassigned_and_migration_preserves_existing_permissions():
