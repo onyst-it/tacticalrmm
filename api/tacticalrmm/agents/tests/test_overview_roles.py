@@ -10,6 +10,7 @@ from django.apps import apps
 from django.core.cache import cache
 from django.db import connection
 from django.utils import timezone
+from knox.models import AuthToken
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.test import APIRequestFactory, force_authenticate
 
@@ -19,6 +20,7 @@ from agents import overview_vault as vault
 from agents.models import Agent, ManagedRotation, WindowsOverview
 from agents.rotation import SecurityOverview
 from clients.models import Client, Site
+from core.models import CoreSettings
 from logs.models import AuditLog
 from tacticalrmm.constants import AuditActionType
 
@@ -27,14 +29,14 @@ ADMIN = "View Local Admin Password"
 RECOVERY = "View BitLocker Recovery Keys"
 
 
-def call(user, agent, action=None, **extra):
+def call(user, agent, action=None, *, session=None, **extra):
     factory = APIRequestFactory()
     request = (
         factory.get("/")
         if action is None
         else factory.post("/", {"action": action, **extra}, format="json")
     )
-    force_authenticate(request, user=user)
+    force_authenticate(request, user=user, token=session)
     return SecurityOverview.as_view()(request, agent_id=agent.agent_id)
 
 
@@ -192,6 +194,7 @@ def test_audit_failure_rolls_back_admin_deadline(device):
 
 def test_client_move_and_scope_are_enforced_even_with_both_permissions(device):
     user, agent = device
+    CoreSettings.objects.get_or_create()
     reader = Role.objects.create(
         name="Other client",
         can_list_agents=True,
@@ -212,3 +215,39 @@ def test_client_move_and_scope_are_enforced_even_with_both_permissions(device):
     assert call(user, agent, "reveal").status_code == 409
     WindowsOverview.objects.filter(agent=agent).update(recovery_client=None)
     assert call(user, agent, "recovery").status_code == 403
+
+
+def test_fresh_asset_checks_role_session_and_revocation_without_device_entry(
+    settings, tmp_path, monkeypatch
+):
+    settings.DEBUG = settings.DEMO = False
+    settings.CACHES = {
+        "default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}
+    }
+    monkeypatch.setattr(User, "is_sso_user", False)
+    monkeypatch.setattr(vault, "public_spki", lambda: "test-public")
+    user = User.objects.create(
+        username="scoped-reader",
+        role=Role.objects.get(name=RECOVERY),
+        totp_key="fixture",
+    )
+    session = AuthToken(user=user, digest="test-session")
+    policy = tmp_path / "operators.json"
+    monkeypatch.setenv("TRMM_MANAGED_ADMIN_FILE", str(policy))
+    agent = Agent.objects.create(
+        hostname="New",
+        agent_id="synthetic-asset-with-no-records",
+        site=Site.objects.create(client=Client.objects.create(name="Lab"), name="Test"),
+    )
+    assert call(user, agent, session=session).data["operator_approval_required"]
+    policy.write_text(json.dumps({"operators": [user.pk]}))
+    assert call(user, agent, session=session).data["relogin"]
+    vault.mark_login(user, session)
+    status = call(user, agent, session=session).data
+    assert status["can_view_recovery"] and not status["can_view_admin"]
+    assert call(user, agent, "recovery", session=session).data == []
+    assert not WindowsOverview.objects.filter(agent=agent).exists()
+    assert "no records" in events(user).get().message
+    policy.unlink()
+    assert call(user, agent, "recovery", session=session).status_code == 403
+    assert events(user).count() == 2
