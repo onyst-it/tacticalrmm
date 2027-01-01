@@ -3,8 +3,8 @@ type: object
 cluster: inventory
 universe: live
 status: verified
-verified_on: 2026-12-29
-revision: b2f24a7f6b13c10c8aa3644a30eff2b1c35c130f
+verified_on: 2027-01-01
+revision: 89e103d769f9cf2a559f8a1845ac6dd67b453f41
 entity: api/tacticalrmm/agents/models.py
 ---
 
@@ -22,7 +22,7 @@ Separate active and pending identifiers support confirmation, retry and operator
 
 ## Connected to
 
-Shares endpoint identity with Overview. Credential kinds have independent state.
+Shares endpoint identity with Overview. Credential kinds have independent state. A view-only operator can start the password timer without inheriting rotation authority. The existing rotation manager must remain authorized. A failed release rolls back its deadline.
 
 ## If you change this
 
@@ -37,6 +37,6 @@ The backend coordinates endpoint receipts. Test only with synthetic records.
 
 - [api/tacticalrmm/agents/models.py:1342](../../../api/tacticalrmm/agents/models.py#L1342)
 - [api/tacticalrmm/agents/models.py:1357](../../../api/tacticalrmm/agents/models.py#L1357)
-- [api/tacticalrmm/agents/rotation.py:151](../../../api/tacticalrmm/agents/rotation.py#L151)
-- [api/tacticalrmm/agents/rotation.py:254](../../../api/tacticalrmm/agents/rotation.py#L254)
-- [api/tacticalrmm/agents/rotation.py:334](../../../api/tacticalrmm/agents/rotation.py#L334)
+- [api/tacticalrmm/agents/rotation.py:102](../../../api/tacticalrmm/agents/rotation.py#L102)
+- [api/tacticalrmm/agents/rotation.py:177](../../../api/tacticalrmm/agents/rotation.py#L177)
+- [api/tacticalrmm/agents/rotation.py:280](../../../api/tacticalrmm/agents/rotation.py#L280)

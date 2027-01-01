@@ -18,6 +18,7 @@
 | Display online state or battery | [Live device status](../objects/inventory/presence.md) | [test_agent_battery.py](../../api/tacticalrmm/agents/tests/test_agent_battery.py) |
 | Change event history | [Activity archive](../objects/inventory/history.md) | [test_asset_overview.py](../../api/tacticalrmm/agents/tests/test_asset_overview.py) |
 | Refresh a device report | [Windows Overview](../objects/inventory/overview.md) → [Refresh Windows Overview](../processes/report.md) | [test_overview_vault.py](../../api/tacticalrmm/agents/tests/test_overview_vault.py) |
+| Change Windows Overview roles and audit | [Windows Overview](../objects/inventory/overview.md) → [Managed rotation state](../objects/inventory/rotation.md) | [test_overview_roles.py](../../api/tacticalrmm/agents/tests/test_overview_roles.py) and a client transfer |
 | Change field permissions | [Field writeback](../objects/inventory/fields.md) | [test_asset_fields.py](../../api/tacticalrmm/apiv3/tests/test_asset_fields.py) |
 | Change managed state handling | [Managed rotation state](../objects/inventory/rotation.md) → [Windows Overview](../objects/inventory/overview.md) | [test_overview_vault.py](../../api/tacticalrmm/agents/tests/test_overview_vault.py) |
 | Change group precedence | [Agent update groups](../objects/delivery/updates.md) | [test_update_groups.py](../../api/tacticalrmm/agents/tests/test_update_groups.py) |
