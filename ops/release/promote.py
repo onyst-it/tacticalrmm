@@ -1,8 +1,4 @@
-"""Offline promotion of an explicitly approved, schema-compatible application pair.
-
-The pull timer cannot run this operator command. No hooks come from the archive.
-Use a site-owned profile and a separate current maintenance authorization.
-"""
+"""Promote a verified application pair with site-owned hooks and bounded rollback."""
 
 import argparse
 import ast
@@ -18,6 +14,7 @@ import tempfile
 import time
 from pathlib import Path
 
+import compatible
 import pull
 import stage
 
@@ -36,7 +33,7 @@ def trusted(path):
     return path
 
 
-def swap(dest, data, ownership=None):
+def swap(dest, data, ownership=None, *, create=False):
     CHECK(
         dest.parent.resolve() == dest.parent and not dest.is_symlink(),
         "unsafe destination",
@@ -52,7 +49,10 @@ def swap(dest, data, ownership=None):
             os.fchown(fd, *ownership[:2])
             os.fchmod(fd, ownership[2])
             os.fsync(fd)
-        os.replace(name, dest)
+        if create:
+            os.link(name, dest)
+        else:
+            os.replace(name, dest)
     finally:
         Path(name).unlink(missing_ok=True)
 
@@ -89,10 +89,20 @@ def plan(api, web, packages, key):
     )
     CHECK((web / "env-config.js").is_file(), "missing runtime configuration")
     changes = {}
+    expansions = {}
     for rel, data in backend.items():
         if not runtime(rel):
             continue
         path = api / rel
+        if compatible.PATH.fullmatch(rel) and not path.exists():
+            CHECK(
+                not path.is_symlink()
+                and path.resolve() == path
+                and (path.parent / "__init__.py").is_file(),
+                "unsafe migration path",
+            )
+            expansions[rel] = changes[path] = data
+            continue
         CHECK(
             path.is_file() and path.resolve() == path,
             "new or linked API path requires review",
@@ -106,6 +116,8 @@ def plan(api, web, packages, key):
         )
         compile(data, rel, "exec")
         changes[path] = data
+    if expansions:
+        compatible.classify(expansions)
     for path in api.rglob("*.py"):
         rel = str(path.relative_to(api))
         CHECK(
@@ -185,13 +197,29 @@ def transition(profile, expected, mode, deadline):
         original = json.loads((work / "before.json").read_text())
         for item in original:
             dest = Path(item["path"])
+            if item["slot"] is None:
+                CHECK(
+                    dest.resolve() == dest
+                    and not dest.is_symlink()
+                    and compatible.PATH.fullmatch(str(dest.relative_to(api)))
+                    and (
+                        not dest.exists()
+                        or pull.digest(dest.read_bytes()) == item["after"]
+                    ),
+                    "migration drift",
+                )
+                continue
             saved = (work / item["slot"]).read_bytes()
             CHECK(
                 pull.digest(dest.read_bytes()) in (item["after"], pull.digest(saved)),
                 "external change",
             )
         for item in original:
-            swap(Path(item["path"]), (work / item["slot"]).read_bytes())
+            if item["slot"] is None:
+                # Never contract the database or overwrite post-release writes.
+                Path(item["path"]).unlink(missing_ok=True)
+            else:
+                swap(Path(item["path"]), (work / item["slot"]).read_bytes())
         run("recover")
         pull.atomic(base, (work / "baseline.json").read_bytes())
         (work / "armed").rename(work / "restored")
@@ -212,6 +240,23 @@ def transition(profile, expected, mode, deadline):
                 "replaced release",
             )
     changes, static = plan(api, web, packages, profile["vault"])
+    additions = {
+        dest: data
+        for dest, data in changes.items()
+        if dest.is_relative_to(api)
+        and compatible.PATH.fullmatch(str(dest.relative_to(api)))
+    }
+    if additions:
+        trusted(LIB / "compatible.py")
+        schema = json.dumps(
+            {
+                str(dest.relative_to(api)): data.decode("utf8")
+                for dest, data in additions.items()
+            },
+            sort_keys=True,
+        ).encode()
+        digest = pull.digest(schema)
+        CHECK(all(not dest.exists() for dest in additions), "migration collision")
     print("Runtime replacements", len(changes), "new static files", len(static))
     for path in changes:
         print(
@@ -229,11 +274,23 @@ def transition(profile, expected, mode, deadline):
     pull.atomic(work / "baseline.json", base.read_bytes())
     originals = []
     for dest, data in changes.items():
-        slot = "old-" + str(len(originals))
-        pull.atomic(work / slot, dest.read_bytes())
+        slot = None
+        if dest not in additions:
+            slot = "old-" + str(len(originals))
+            pull.atomic(work / slot, dest.read_bytes())
         originals.append(dict(path=str(dest), slot=slot, after=pull.digest(data)))
     pull.atomic(work / "before.json", json.dumps(originals).encode())
+    if additions:
+        pull.atomic(work / "expansion.json", schema)
     run("backup")
+    if additions:
+        CHECK(
+            (work / "restore.ok").is_file()
+            and (work / "schema-rehearsed").read_text().strip()
+            == "schema-ok rehearse " + digest
+            and (work / "expansion.json").read_bytes() == schema,
+            "schema rehearsal missing",
+        )
     CHECK(
         time.time() + 300 <= deadline and manifest(api, web) == baseline["files"],
         "state changed",
@@ -269,8 +326,19 @@ def transition(profile, expected, mode, deadline):
         index = web / "index.html"
         if any(path != index for path in changes):
             run("pause", 100)
+            if additions:
+                CHECK(time.time() + 210 <= deadline, "insufficient activation time")
+                run("migrate", 45)
+                CHECK(
+                    (work / "schema-applied").read_text().strip()
+                    == "schema-ok apply " + digest,
+                    "schema receipt mismatch",
+                )
+                for path, data in additions.items():
+                    parent = path.parent.stat()
+                    swap(path, data, (parent.st_uid, parent.st_gid, 0o644), create=True)
             for path, data in changes.items():
-                if path != index:
+                if path != index and path not in additions:
                     swap(path, data)
             run("resume", 70)
         if index in changes:
