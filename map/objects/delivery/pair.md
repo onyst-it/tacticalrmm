@@ -3,8 +3,8 @@ type: object
 cluster: delivery
 universe: live
 status: verified
-verified_on: 2026-12-30
-revision: 705621e3b4503b643ac063789740dc8126d25f98
+verified_on: 2027-01-01
+revision: fbd89ffeb6df679dc5521bafa7438fbf99fa9700
 entity: ops/release/pull.py
 ---
 
@@ -20,6 +20,8 @@ The backend and dashboard can change independently. A review must identify exact
 
 The reader fingerprints the pair. Staging checks that fingerprint and receipt age. The backend payload is restricted to the API tree.
 
+For compatible additions, the controller records a separate digest of the migration sources in the protected attempt directory. Both rehearsal and live execution must return that digest. The previous application stays compatible with the committed columns if the code rolls back.
+
 ## Connected to
 
 A successful pull starts a separate, pinned site activator. It validates the pair and local baseline, skips unchanged files and stops on drift or an attempted fingerprint. Changing the privileged controller in source still requires an independent site review and installation.
@@ -34,6 +36,9 @@ A successful pull starts a separate, pinned site activator. It validates the pai
 The release reader writes a receipt. The site activator verifies it and skips unchanged runtime files.
 
 ## See
+
+- [ops/release/compatible.py:97](../../../ops/release/compatible.py#L97)
+- [ops/release/promote.py:285](../../../ops/release/promote.py#L285)
 
 - [.github/workflows/ci-tests.yml:137](../../../.github/workflows/ci-tests.yml#L137)
 - [ops/release/activate.py:28](../../../ops/release/activate.py#L28)

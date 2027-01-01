@@ -25,7 +25,7 @@
 | Change group precedence | [Agent update groups](../objects/delivery/updates.md) | [test_update_groups.py](../../api/tacticalrmm/agents/tests/test_update_groups.py) |
 | Schedule a bridge step | [Reconcile an agent check-in](../processes/reconcile.md) → [Agent update groups](../objects/delivery/updates.md) | [test_update_checkin.py](../../api/tacticalrmm/agents/tests/test_update_checkin.py) |
 | Assign CortenDesk settings | [CortenDesk assignment](../objects/delivery/cortendesk.md) | [test_cortendesk_deployment.py](../../api/tacticalrmm/automation/test_cortendesk_deployment.py) |
-| Review an application candidate | [Application release receipt](../objects/delivery/pair.md) → [Prepare an application pair](../processes/candidate.md) | [test_pull.py](../../ops/release/test_pull.py) and [test_activate.py](../../ops/release/test_activate.py) |
+| Review an application candidate or schema change | [Application release receipt](../objects/delivery/pair.md) → [Prepare an application pair](../processes/candidate.md) | [test_pull.py](../../ops/release/test_pull.py), [test_activate.py](../../ops/release/test_activate.py) and [test_compatible.py](../../ops/release/test_compatible.py) |
 
 ## Outputs
 
