@@ -1,6 +1,7 @@
 """Pinned host helper for a recoverable warm Celery container pause."""
 
 import argparse
+from copy import deepcopy
 import json
 import os
 from pathlib import Path
@@ -255,8 +256,8 @@ def worker_ready(item, node, deadline):
         time.sleep(1)
 
 
-def resume(work, beat, worker, timeout=80, worker_node=None):
-    deadline = time.monotonic() + timeout
+def resume(work, beat, worker, timeout=80, worker_node=None, *, _deadline=None):
+    deadline = _deadline if _deadline is not None else time.monotonic() + timeout
     work = protected_work(work)
     state = read_state(work)
     if state is None:
@@ -294,15 +295,117 @@ def resume(work, beat, worker, timeout=80, worker_node=None):
     return state
 
 
+def recover(work, beat, worker, timeout=150, worker_node=None):
+    """Reload restored source even when normal activation already resumed jobs."""
+    deadline = time.monotonic() + timeout
+    work = protected_work(work)
+    state = read_state(work)
+    if state is None:
+        return None  # A failed pause made no container changes.
+    validate_state(state, beat, worker)
+    if worker_node is not None:
+        require(worker_node == state["worker_node"], "Worker identity changed")
+    recovery = state.get("recovery")
+    if recovery is None:
+        recovery = {"phase": "stopping", "before": deepcopy(state)}
+        state["recovery"] = recovery
+        state["phase"] = "stopping"
+        for item in state["containers"].values():
+            item["stop_requested"] = item["was_running"]
+            item["restart_requested"] = False
+        # Preserve the previous attempt and every new stop intent before effects.
+        save_state(work, state)
+    require(
+        isinstance(recovery, dict)
+        and recovery.get("phase") in ("stopping", "resuming", "complete")
+        and isinstance(recovery.get("before"), dict)
+        and "recovery" not in recovery["before"],
+        "Invalid recovery state",
+    )
+    before = recovery["before"]
+    validate_state(before, beat, worker)
+    require(before["worker_node"] == state["worker_node"], "Recovery worker changed")
+    require(
+        (recovery["phase"] == "stopping" and state["phase"] == "stopping")
+        or (
+            recovery["phase"] == "resuming"
+            and state["phase"] in ("paused", "resuming", "resumed")
+        )
+        or (recovery["phase"] == "complete" and state["phase"] == "resumed"),
+        "Invalid recovery phase",
+    )
+    for role in ("beat", "worker"):
+        item = state["containers"][role]
+        require(
+            all(
+                item[key] == before["containers"][role][key]
+                for key in ("name", "id", "was_running")
+            ),
+            "Recovery container identity changed",
+        )
+        require(
+            item["stop_requested"] == item["was_running"]
+            and (item["was_running"] or not item["restart_requested"])
+            and (
+                recovery["phase"] != "complete"
+                or item["restart_requested"] == item["was_running"]
+            ),
+            "Invalid recovery restart intent",
+        )
+        current = same_container(item, deadline)
+        require(
+            item["was_running"] or not current["running"],
+            "Originally stopped container changed state",
+        )
+    if recovery["phase"] == "complete":
+        for item in state["containers"].values():
+            require(
+                same_container(item, deadline)["running"] == item["was_running"],
+                "Completed recovery running state changed",
+            )
+        item = state["containers"]["worker"]
+        if item["was_running"]:
+            worker_ready(item, state["worker_node"], deadline)
+        return state
+    if recovery["phase"] == "stopping":
+        for role in ("beat", "worker"):
+            item = state["containers"][role]
+            if item["was_running"]:
+                require(
+                    item["stop_requested"] and not item["restart_requested"],
+                    "Invalid recovery stop intent",
+                )
+                if same_container(item, deadline)["running"]:
+                    command(["stop", "--time=-1", item["id"]], deadline)
+                wait_stopped(item, deadline)
+        state["phase"] = "paused"
+        recovery["phase"] = "resuming"
+        save_state(work, state)
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise Pending("Recovery remains pending; no worker was force-stopped")
+    # Use resume's fresh persisted state. It may already contain successful
+    # restart intents from an interrupted recovery, which must not be discarded.
+    state = resume(work, beat, worker, remaining, worker_node, _deadline=deadline)
+    state["recovery"]["phase"] = "complete"
+    save_state(work, state)
+    return state
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("pause", "resume"))
+    parser.add_argument("action", choices=("pause", "resume", "recover"))
     parser.add_argument("work")
     parser.add_argument("beat")
     parser.add_argument("worker")
-    parser.add_argument("--timeout", type=int, default=80)
+    parser.add_argument("--timeout", type=int)
     parser.add_argument("--worker-node")
     args = parser.parse_args()
+    timeout = (
+        args.timeout
+        if args.timeout is not None
+        else (150 if args.action == "recover" else 80)
+    )
     require(os.getuid() == 0, "Root required")
     require(
         NAME.fullmatch(args.beat)
@@ -310,11 +413,9 @@ def main():
         and args.beat != args.worker,
         "Expected two distinct container names",
     )
-    require(
-        1 <= args.timeout <= (90 if args.action == "pause" else 170), "Invalid timeout"
-    )
-    action = pause if args.action == "pause" else resume
-    action(args.work, args.beat, args.worker, args.timeout, args.worker_node)
+    require(1 <= timeout <= (90 if args.action == "pause" else 170), "Invalid timeout")
+    action = {"pause": pause, "resume": resume, "recover": recover}[args.action]
+    action(args.work, args.beat, args.worker, timeout, args.worker_node)
     print("Celery containers", "paused" if args.action == "pause" else "resumed")
 
 

@@ -220,6 +220,143 @@ class Drain(unittest.TestCase):
         self.assertIsNone(drain.resume("/private/work", "beat", "worker"))
         self.assertFalse(self.fake.calls)
 
+    def test_recovery_restarts_workers_after_normal_resume_and_preserves_before(self):
+        drain.pause("/private/work", "beat", "worker")
+        drain.resume("/private/work", "beat", "worker")
+        before = deepcopy(self.fake.state)
+        self.fake.calls.clear()
+        result = drain.recover("/private/work", "beat", "worker")
+        self.assertEqual(result["recovery"]["before"], before)
+        self.assertEqual(result["recovery"]["phase"], "complete")
+        self.assertEqual(result["phase"], "resumed")
+        self.assertEqual(
+            [args for args in self.fake.calls if args[0] in ("stop", "start")],
+            [
+                ["stop", "--time=-1", "a" * 64],
+                ["stop", "--time=-1", "b" * 64],
+                ["start", "b" * 64],
+                ["start", "a" * 64],
+            ],
+        )
+        self.fake.calls.clear()
+        again = drain.recover("/private/work", "beat", "worker")
+        self.assertEqual(again["recovery"]["before"], before)
+        self.assertFalse(any(args[0] in ("stop", "start") for args in self.fake.calls))
+
+    def test_recovery_handles_a_partially_completed_normal_resume(self):
+        drain.pause("/private/work", "beat", "worker")
+        self.fake.containers["worker"].update(running=True, status="running")
+        self.fake.state["phase"] = "resuming"
+        self.fake.state["containers"]["worker"]["restart_requested"] = True
+        before = deepcopy(self.fake.state)
+        self.fake.calls.clear()
+        result = drain.recover("/private/work", "beat", "worker")
+        self.assertEqual(result["recovery"]["before"], before)
+        self.assertIn(["stop", "--time=-1", "b" * 64], self.fake.calls)
+        self.assertNotIn(["stop", "--time=-1", "a" * 64], self.fake.calls)
+        self.assertEqual(result["phase"], "resumed")
+
+    def test_completed_recovery_does_not_restart_an_operator_stopped_worker(self):
+        drain.pause("/private/work", "beat", "worker")
+        drain.resume("/private/work", "beat", "worker")
+        drain.recover("/private/work", "beat", "worker")
+        before = deepcopy(self.fake.state)
+        self.fake.containers["worker"].update(running=False, status="exited")
+        self.fake.calls.clear()
+        with self.assertRaisesRegex(drain.DrainError, "running state changed"):
+            drain.recover("/private/work", "beat", "worker")
+        self.assertFalse(self.fake.calls)
+        self.assertEqual(self.fake.state, before)
+
+    def test_recovery_retry_continues_a_pending_warm_stop(self):
+        drain.pause("/private/work", "beat", "worker")
+        drain.resume("/private/work", "beat", "worker")
+        before = deepcopy(self.fake.state)
+        self.fake.fail = "worker"
+        with self.assertRaises(drain.Pending):
+            drain.recover("/private/work", "beat", "worker")
+        self.assertEqual(self.fake.state["recovery"]["phase"], "stopping")
+        self.assertEqual(self.fake.state["recovery"]["before"], before)
+        self.fake.fail = None
+        result = drain.recover("/private/work", "beat", "worker")
+        self.assertEqual(result["recovery"]["phase"], "complete")
+        self.assertEqual(result["recovery"]["before"], before)
+
+    def test_recovery_retry_resuming_does_not_stop_a_recovered_worker_again(self):
+        drain.pause("/private/work", "beat", "worker")
+        drain.resume("/private/work", "beat", "worker")
+        before = deepcopy(self.fake.state)
+        original = self.fake.command
+
+        def fail_beat_start(args, deadline):
+            if args == ["start", "a" * 64]:
+                raise drain.Pending("fixture startup pending")
+            return original(args, deadline)
+
+        with patch("drain.command", side_effect=fail_beat_start), self.assertRaises(
+            drain.Pending
+        ):
+            drain.recover("/private/work", "beat", "worker")
+        self.assertEqual(self.fake.state["recovery"]["phase"], "resuming")
+        self.assertTrue(self.fake.containers["worker"]["running"])
+        self.fake.calls.clear()
+        result = drain.recover("/private/work", "beat", "worker")
+        self.assertFalse(any(args[0] == "stop" for args in self.fake.calls))
+        self.assertEqual(result["recovery"]["before"], before)
+        self.assertEqual(result["recovery"]["phase"], "complete")
+
+    def test_recovery_keeps_one_deadline_across_stop_and_resume(self):
+        drain.pause("/private/work", "beat", "worker")
+        drain.resume("/private/work", "beat", "worker")
+        original = self.fake.command
+        resume = drain.resume
+        deadlines = []
+
+        def elapsed(args, deadline):
+            deadlines.append(deadline)
+            self.fake.clock += 20
+            return original(args, deadline)
+
+        def preempted_resume(*args, **kwargs):
+            self.fake.clock += 7
+            return resume(*args, **kwargs)
+
+        with patch("drain.command", side_effect=elapsed), patch(
+            "drain.resume", side_effect=preempted_resume
+        ):
+            result = drain.recover("/private/work", "beat", "worker", timeout=150)
+        self.assertEqual(set(deadlines), {150})
+        self.assertEqual(result["recovery"]["phase"], "complete")
+
+    def test_recovery_exhausted_budget_does_not_extend_time_to_resume(self):
+        drain.pause("/private/work", "beat", "worker")
+        drain.resume("/private/work", "beat", "worker")
+        original = self.fake.command
+        self.fake.calls.clear()
+
+        def elapsed(args, deadline):
+            result = original(args, deadline)
+            if args == ["stop", "--time=-1", "b" * 64]:
+                self.fake.clock = deadline
+            return result
+
+        with patch("drain.command", side_effect=elapsed), self.assertRaises(
+            drain.Pending
+        ):
+            drain.recover("/private/work", "beat", "worker", timeout=150)
+        self.assertFalse(any(args[0] == "start" for args in self.fake.calls))
+        self.assertEqual(self.fake.state["recovery"]["phase"], "resuming")
+
+    def test_recovery_rejects_changed_original_identity_without_effects(self):
+        drain.pause("/private/work", "beat", "worker")
+        drain.resume("/private/work", "beat", "worker")
+        drain.recover("/private/work", "beat", "worker")
+        self.fake.state["recovery"]["before"]["containers"]["worker"]["id"] = "c" * 64
+        self.fake.calls.clear()
+        with self.assertRaisesRegex(drain.DrainError, "identity"):
+            drain.recover("/private/work", "beat", "worker")
+        self.assertFalse(self.fake.calls)
+
     def test_bad_saved_identity_fails_closed(self):
         drain.pause("/private/work", "beat", "worker")
         self.fake.state["containers"]["worker"]["name"] = "other"
