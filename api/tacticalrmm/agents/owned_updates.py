@@ -78,8 +78,8 @@ def merge_verified_catalog(base, saved):
 
 class CatalogRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, url):
-        # Metadata and signing receipts never redirect. Only GitHub runtime
-        # downloads may move to GitHub's dedicated release asset host.
+        # GitHub metadata never redirects. Versioned receipt and runtime
+        # downloads may move only to GitHub's dedicated release asset host.
         before, after = urlsplit(req.full_url), urlsplit(url)
         catalog_require(
             (
@@ -101,9 +101,7 @@ def catalog_fetch(url, limit, *, digest=None, size=None):
     catalog_require(
         isinstance(url, str)
         and (
-            url.startswith(CATALOG_API + "/")
-            or url.startswith(CATALOG_DOWNLOAD + "/")
-            or url.startswith(RELEASE_ROOT + "/")
+            url.startswith(CATALOG_API + "/") or url.startswith(CATALOG_DOWNLOAD + "/")
         ),
         "Unexpected catalog URL",
     )
@@ -245,6 +243,37 @@ def catalog_assets(release, version, pins):
     return result
 
 
+def fetch_catalog_receipt(release, version):
+    """Fetch the bounded CMS proof from this exact stable GitHub release."""
+    assets = release.get("assets")
+    catalog_require(isinstance(assets, list), "Invalid release assets")
+    matching = [
+        asset
+        for asset in assets
+        if isinstance(asset, dict) and asset.get("name") == "release-proof.p7m"
+    ]
+    catalog_require(len(matching) == 1, "Missing or duplicate signing receipt")
+    asset = matching[0]
+    url = f"{CATALOG_DOWNLOAD}/v{version}/release-proof.p7m"
+    digest = asset.get("digest")
+    catalog_require(
+        asset.get("state") == "uploaded"
+        and asset.get("browser_download_url") == url
+        and type(asset.get("size")) is int
+        and 0 < asset["size"] <= 16384
+        and isinstance(digest, str)
+        and digest.startswith("sha256:")
+        and CATALOG_DIGEST.fullmatch(digest[7:]),
+        "Invalid signing receipt asset",
+    )
+    proof = catalog_fetch(url, 16384)
+    catalog_require(
+        len(proof) == asset["size"] and hashlib.sha256(proof).hexdigest() == digest[7:],
+        "Signing receipt differs from its release asset digest",
+    )
+    return proof
+
+
 def verify_catalog_tag(sha, version):
     tag = catalog_json("git/ref/tags/v" + version).get("object", {})
     if tag.get("type") == "tag" and CATALOG_COMMIT.fullmatch(tag.get("sha", "")):
@@ -290,7 +319,7 @@ def verified_github_catalog(existing_catalog):
             catalog_require(
                 approved is not None, "Stable release awaits publisher approval"
             )
-            proof = catalog_fetch(f"{RELEASE_ROOT}/{version}/release-proof.p7m", 16384)
+            proof = fetch_catalog_receipt(release, version)
             sha, _run_id, _artifact_digest, pins = parse_catalog_receipt(
                 verify_catalog_receipt(proof), version
             )

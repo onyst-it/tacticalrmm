@@ -101,6 +101,16 @@ def release(version, pins):
 def network_fixture(monkeypatch, signed_catalog_receipt):
     proof, _, pin = signed_catalog_receipt
     ledger = {NEW: {"commit": SHA, "artifacts": PINS}}
+    current = release(NEW, PINS)
+    current["assets"].append(
+        {
+            "name": "release-proof.p7m",
+            "browser_download_url": f"{updates.CATALOG_DOWNLOAD}/v{NEW}/release-proof.p7m",
+            "state": "uploaded",
+            "digest": "sha256:" + hashlib.sha256(proof).hexdigest(),
+            "size": len(proof),
+        }
+    )
     urls = {
         updates.CATALOG_API
         + "/contents/releases/approved.json?ref=master": {
@@ -109,13 +119,13 @@ def network_fixture(monkeypatch, signed_catalog_receipt):
         },
         updates.CATALOG_API
         + "/releases?per_page=100&page=1": [
-            release(NEW, PINS),
+            current,
             release(OLD, EXISTING[OLD]),
         ],
         updates.CATALOG_API
         + "/git/ref/tags/v"
         + NEW: {"object": {"type": "commit", "sha": SHA}},
-        f"{updates.RELEASE_ROOT}/{NEW}/release-proof.p7m": proof,
+        f"{updates.CATALOG_DOWNLOAD}/v{NEW}/release-proof.p7m": proof,
         f"{updates.CATALOG_DOWNLOAD}/v{NEW}/tacticalagent-v{NEW}-windows-amd64.exe": WINDOWS,
         f"{updates.CATALOG_DOWNLOAD}/v{NEW}/tacticalagent-v{NEW}-linux-amd64": LINUX,
     }
@@ -146,6 +156,54 @@ def test_import_verifies_signed_public_release_without_host_access(
     assert not any(f"/v{OLD}/" in url for url in seen)
     assert any(url.endswith("-windows-amd64.exe") for url in seen)
     assert any(url.endswith("-linux-amd64") for url in seen)
+    assert f"{updates.CATALOG_DOWNLOAD}/v{NEW}/release-proof.p7m" in seen
+    assert not any(url.startswith(updates.RELEASE_ROOT + "/") for url in seen)
+
+
+@pytest.mark.parametrize(
+    "fault",
+    ["missing", "duplicate", "url", "state", "size", "digest", "bytes"],
+)
+def test_receipt_requires_the_exact_intact_github_asset(
+    monkeypatch, signed_catalog_receipt, fault
+):
+    urls, seen = network_fixture(monkeypatch, signed_catalog_receipt)
+    current = urls[updates.CATALOG_API + "/releases?per_page=100&page=1"][0]
+    asset = current["assets"][-1]
+    if fault == "missing":
+        current["assets"].pop()
+    elif fault == "duplicate":
+        current["assets"].append(copy.deepcopy(asset))
+    elif fault == "url":
+        asset["browser_download_url"] = (
+            f"{updates.RELEASE_ROOT}/{NEW}/release-proof.p7m"
+        )
+    elif fault == "state":
+        asset["state"] = "new"
+    elif fault == "size":
+        asset["size"] = 16385
+    elif fault == "digest":
+        asset["digest"] = "sha256:" + "0" * 64
+    else:
+        url = f"{updates.CATALOG_DOWNLOAD}/v{NEW}/release-proof.p7m"
+        proof = urls[url]
+        urls[url] = bytes([proof[0] ^ 1]) + proof[1:]
+    original = copy.deepcopy(EXISTING)
+    with pytest.raises(ValueError):
+        updates.verified_github_catalog(EXISTING)
+    assert EXISTING == original
+    assert not any(url.startswith(updates.RELEASE_ROOT + "/") for url in seen)
+
+
+def test_existing_trusted_releases_need_no_new_receipt_asset(
+    monkeypatch, signed_catalog_receipt
+):
+    urls, seen = network_fixture(monkeypatch, signed_catalog_receipt)
+    current = urls[updates.CATALOG_API + "/releases?per_page=100&page=1"][0]
+    current["assets"].pop()
+    trusted = {**EXISTING, NEW: PINS}
+    assert updates.verified_github_catalog(trusted) == trusted
+    assert not any(url.endswith("release-proof.p7m") for url in seen)
 
 
 @pytest.mark.parametrize(
@@ -175,7 +233,7 @@ def test_bad_release_never_returns_new_pins(monkeypatch, signed_catalog_receipt,
         url = (
             f"{updates.CATALOG_DOWNLOAD}/v{NEW}/tacticalagent-v{NEW}-windows-amd64.exe"
         )
-        urls[url] = b"tampered runtime"
+        urls[url] = bytes([WINDOWS[0] ^ 1]) + WINDOWS[1:]
     original = copy.deepcopy(EXISTING)
     with pytest.raises(ValueError):
         updates.verified_github_catalog(EXISTING)
@@ -208,6 +266,8 @@ def test_http_limits_and_redirect_allowlist(monkeypatch):
         updates.catalog_fetch(updates.CATALOG_API + "/releases", 10)
     with pytest.raises(ValueError, match="Unexpected catalog URL"):
         updates.catalog_fetch("http://api.github.com/anything", 10)
+    with pytest.raises(ValueError, match="Unexpected catalog URL"):
+        updates.catalog_fetch(f"{updates.RELEASE_ROOT}/{NEW}/release-proof.p7m", 16384)
     handler = updates.CatalogRedirect()
     source = Request(updates.CATALOG_DOWNLOAD + "/v1.2.3.4/agent.exe")
     allowed = "https://release-assets.githubusercontent.com/download?signature=fixture"
