@@ -237,9 +237,9 @@ def recovery(agent, user, records):
     return Response({"status": "updated" if count else "unchanged", "count": count})
 
 
-def request_rotation(agent, user):
-    # A request can only wake the existing managed workflow. It cannot choose
-    # a password, establish a new owner, enroll a device or confirm a change.
+def rotation_status(agent):
+    # Legacy clients send rotate_admin on a timer. Only an audited reveal can
+    # schedule a change to a confirmed password. Never infer a reveal from age.
     row = (
         ManagedRotation.objects.select_for_update()
         .filter(agent=agent, client=agent.site.client_id, kind="admin")
@@ -269,13 +269,7 @@ def request_rotation(agent, user):
         raise Conflict()
     if row.phase != "idle" or row.due:
         return Response({"status": "pending", "count": 0}, status=202)
-    now = timezone.now()
-    if row.last_confirmed and row.last_confirmed > now - timedelta(hours=24):
-        raise Conflict()
-    row.due = now
-    row.save(update_fields=["due"])
-    log(user, agent, "Agent requested a managed local administrator rotation.")
-    return Response({"status": "queued", "count": 1}, status=202)
+    raise Conflict("No password rotation is pending.")
 
 
 class AssetFields(APIView):
@@ -303,7 +297,7 @@ class AssetFields(APIView):
             invalid()
         action = body.get("operation")
         if action == "rotate_admin" and set(body) == {"operation"}:
-            return request_rotation(agent, request.user)
+            return rotation_status(agent)
         if action == "bitlocker" and set(body) == {"operation", "records"}:
             return recovery(agent, request.user, body["records"])
         if action not in ("custom", "metadata") or set(body) != {"operation", "fields"}:

@@ -1,6 +1,7 @@
 """Role boundaries and audit durability using synthetic records only."""
 
 import json
+from datetime import timedelta
 from importlib import import_module
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -19,7 +20,7 @@ from accounts.models import Role, User
 from accounts.serializers import RoleSerializer
 from agents import overview_vault as vault
 from agents.models import Agent, ManagedRotation, WindowsOverview
-from agents.rotation import SecurityOverview
+from agents.rotation import SecurityOverview, advance
 from clients.models import Client, Site
 from core.models import CoreSettings
 from logs.models import AuditLog
@@ -264,3 +265,43 @@ def test_fresh_asset_checks_role_session_and_revocation_without_device_entry(
     policy.unlink()
     assert call(user, agent, "recovery", session=session).status_code == 403
     assert events(user).count() == 2
+
+
+def test_reveal_is_the_only_clock_for_an_existing_password(device, monkeypatch):
+    owner, agent = device
+    row = ManagedRotation.objects.get(agent=agent, kind="admin")
+    first = timezone.now()
+    row.last_confirmed = first - timedelta(days=365)
+    row.save(update_fields=["last_confirmed"])
+    when = first
+    monkeypatch.setattr(timezone, "now", lambda: when)
+    Agent.objects.filter(pk=agent.pk).update(last_seen=when)
+    WindowsOverview.objects.filter(agent=agent).update(
+        report={"admin_rotation_enabled": True}, reported_at=when
+    )
+
+    with patch.object(Agent, "nats_cmd") as remote:
+        assert call(owner, agent).status_code == 200
+        assert call(owner, agent, "recovery").status_code == 200
+        advance(row.pk)
+        row.refresh_from_db()
+        assert row.due is None and row.phase == "idle"
+
+        assert call(owner, agent, "reveal").status_code == 200
+        deadline = first + timedelta(hours=24)
+        row.refresh_from_db()
+        assert row.due == deadline
+        when = deadline - timedelta(seconds=1)
+        Agent.objects.filter(pk=agent.pk).update(last_seen=when)
+        WindowsOverview.objects.filter(agent=agent).update(reported_at=when)
+        assert call(owner, agent, "reveal").status_code == 200
+        advance(row.pk)
+        row.refresh_from_db()
+        assert row.due == deadline and row.phase == "idle"
+
+        when = deadline + timedelta(days=3)
+        Agent.objects.filter(pk=agent.pk).update(last_seen=None)
+        advance(row.pk)
+        row.refresh_from_db()
+        assert row.due == deadline and row.phase == "idle"
+        remote.assert_not_called()

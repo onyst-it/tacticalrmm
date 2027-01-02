@@ -270,10 +270,20 @@ def test_admin_request_never_sets_password_or_advances_deadline(endpoint, tmp_pa
     assert row.due == deadline
     row.due = None
     row.save()
-    assert send(req).data == {"status": "queued", "count": 1}
-    assert send(req).data["status"] == "pending"
+    # A legacy timer or script cannot substitute password age for a reveal.
+    for age in [timedelta(days=365), None]:
+        row.last_confirmed = timezone.now() - age if age else None
+        row.save()
+        assert send(req).status_code == 409
+        row.refresh_from_db()
+        assert row.due is None
+    row.phase = "apply"
+    row.save()
+    assert send(req).data == {"status": "pending", "count": 0}
     row.refresh_from_db()
-    assert row.due and row.phase == "idle" and bytes(row.current_envelope) == b"prior"
+    assert (
+        not row.due and row.phase == "apply" and bytes(row.current_envelope) == b"prior"
+    )
 
 
 def test_signed_recovery_batch_rollback_and_replay(endpoint, tmp_path):
