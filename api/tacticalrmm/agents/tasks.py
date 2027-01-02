@@ -144,6 +144,49 @@ def auto_self_agent_update_task() -> None:
     call_command("update_agents")
 
 
+@app.task(ignore_result=True, soft_time_limit=150, time_limit=180)
+def sync_agent_release_catalog(request_id: str) -> str:
+    """Verify public signed releases without host or signing privileges."""
+    from urllib.error import URLError
+
+    from agents.owned_updates import owned_release, verified_github_catalog
+    from agents.update_group_views import (
+        automatic,
+        claim_catalog_sync,
+        finish_catalog_sync,
+    )
+
+    if claim_catalog_sync(request_id) is None:
+        return "superseded"
+    try:
+        policy = owned_release()
+        if not policy or not isinstance(policy.get("catalog"), dict):
+            raise ValueError("No trusted catalog is configured")
+        catalog = verified_github_catalog(policy["catalog"])
+    except Exception as exc:
+        # Network errors and verifier stderr can contain private configuration.
+        # The dashboard receives only the fixed, audited failure description.
+        logger.warning("Catalog verification failed (%s)", type(exc).__name__)
+        if isinstance(exc, (URLError, TimeoutError)):
+            error_code = "download_failed"
+        elif isinstance(exc, FileNotFoundError):
+            error_code = "verifier_unavailable"
+        else:
+            error_code = "verification_failed"
+        finish_catalog_sync(request_id, "failed", error_code=error_code)
+        return "failed"
+    if not finish_catalog_sync(request_id, "succeeded", verified_catalog=catalog):
+        return "superseded"
+    try:
+        current = owned_release()
+        if current and automatic(current):
+            # Reuse the normal resolver. Pins, pauses and rollback consent apply.
+            auto_self_agent_update_task.delay()
+    except Exception as exc:
+        logger.warning("Catalog reconciliation enqueue failed (%s)", type(exc).__name__)
+    return "succeeded"
+
+
 @app.task
 def agent_outage_email_task(pk: int, alert_interval: Optional[float] = None) -> str:
     from alerts.models import Alert

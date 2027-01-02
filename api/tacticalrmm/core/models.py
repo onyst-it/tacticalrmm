@@ -673,3 +673,4 @@ class AgentUpdatePolicy(models.Model):
     revision = models.PositiveIntegerField(default=0)
     groups = models.JSONField(default=list)
     history = models.JSONField(default=list)
+    catalog_sync = models.JSONField(null=True, blank=True)

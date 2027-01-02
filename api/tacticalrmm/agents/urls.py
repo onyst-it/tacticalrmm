@@ -53,6 +53,10 @@ urlpatterns = [
     path("<agent:agent_id>/notes/", views.GetAddNotes.as_view()),
     # bulk actions
     path("assets/update-groups/", update_group_views.UpdateGroups.as_view()),
+    path(
+        "assets/update-groups/catalog-sync/",
+        transaction.non_atomic_requests(update_group_views.CatalogSync.as_view()),
+    ),
     path("assets/bulk-edit/", bulk_edit.BulkAssetEdit.as_view()),
     path("maintenance/bulk/", views.agent_maintenance),
     path("actions/bulk/", views.bulk),
