@@ -6,9 +6,9 @@ The table tracks source versions. Deployment, signatures and pilot evidence are 
 
 | Fork | Upstream base | ONYST version | Version source |
 | --- | --- | --- | --- |
-| TacticalRMM backend | `1.6.1` | `1.6.1.13` | `TRMM_VERSION` and `ONYST_TRMM_REVISION` in `api/tacticalrmm/tacticalrmm/settings.py` |
-| TacticalRMM dashboard | `0.101.65` | `0.101.65.11` | `version` and `onystRevision` in the dashboard's `package.json` |
-| TacticalRMM agent | `2.12.0` | `2.12.0.15` | `version` in the agent's `main.go` and the Windows package metadata |
+| TacticalRMM backend | `1.6.1` | `1.6.1.14` | `TRMM_VERSION` and `ONYST_TRMM_REVISION` in `api/tacticalrmm/tacticalrmm/settings.py` |
+| TacticalRMM dashboard | `0.101.65` | `0.101.65.12` | `version` and `onystRevision` in the dashboard's `package.json` |
+| TacticalRMM agent | `2.12.0` | `2.12.0.16` | `version` in the agent's `main.go` and the Windows package metadata |
 
 The dashboard shows the ONYST backend release next to Tactical RMM. Its tooltip shows both the upstream server version and the dashboard's own ONYST version. `GET /core/dashinfo/` exposes the application build as `onyst_trmm_version` and the upstream server version as `trmm_version`. `python manage.py get_config onystversion` prints the ONYST build. Upstream release notices and install-script compatibility use the original three-field settings. npm also uses the three-field dashboard package version.
 
@@ -30,6 +30,10 @@ A push or merge to master approves the tested application pair for production. F
 - The old agent downloads and verifies the runtime before stopping anything. A separate OS-managed service keeps a verified copy of the old binary and a transaction record in `.agent-update` beside the installed executable. The new runtime must open its TRMM command subscription, send a check-in, and stay running before the supervisor records success.
 - Rehearse a bad digest, a candidate that fails to start, a candidate that cannot reach TRMM, and reboot during the trial window on disposable Windows, Linux, and macOS installations. Confirm the previous version checks in and the local transaction records the rollback before expanding the policy.
 - Check `.agent-update/transaction.json` and the OS service logs if a pilot rolls back. A successful rollback keeps the exact previous binary. Publish a new revision for a corrected candidate.
+
+## Endpoint connection settings
+
+Windows agents read their API origin, NATS hostname and optional custom certificate authority from `BaseURL`, `ApiURL` and `Cert` under `HKLM\\SOFTWARE\\TacticalRMM`. Enrollment supplies these values. Replacing the executable preserves them across upgrades and reboots. Version 2.12.0.16 does not automatically migrate an older installation to a different hostname. When migrating an endpoint, preserve its enrollment identity, verify both HTTPS and the NATS WebSocket route, and retain certificate validation using the appropriate trusted authority.
 
 ## Agent Updates
 
