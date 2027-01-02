@@ -51,7 +51,7 @@ Set-Asset-Field -Name 'ONYST Local Admin PW' -Value Rotate -PassThru
 
 `Request-TRMMLocalAdminRotation` and the legacy `Rotate` call can only check work that is already pending. They require an active authorized operator, a matching client, current inventory, an active record and existing script permission. A permitted caller receives `pending` if a deadline or change exists. With no pending change the server returns HTTP 409. Neither call starts a timer, advances a deadline or grants access to a credential.
 
-After initial setup the first successful, audited reveal of a password in Overview sets its deadline 24 hours later. Further reveals of that password preserve the same deadline. An unrevealed password has no age limit. Inventory, asset views and recovery-key reads leave the timer alone. A due change can wait for an online endpoint and a safe session check. Check the confirmation time in Overview to verify completion.
+After initial setup the local administrator password is due seven days after the last confirmed change or 24 hours after the first audited reveal, whichever comes first. Further reveals cannot extend the deadline. Inventory, asset views and recovery-key reads leave the timer alone. A due change waits for an online endpoint and a clear session check. Check the confirmation time in Overview to verify completion.
 
 ```powershell
 Import-Module $env:TRMMModule -ErrorAction Stop

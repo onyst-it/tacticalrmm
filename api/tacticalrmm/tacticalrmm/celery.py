@@ -82,6 +82,11 @@ app.conf.beat_schedule = {
         "task": "core.tasks.cache_db_fields_task",
         "schedule": crontab(minute="*/3", hour="*"),
     },
+    "deferred-admin-checkins": {
+        "task": "automation.tasks.retry_admin_checkins",
+        "schedule": timedelta(seconds=5),
+        "options": {"expires": 5},
+    },
     "automation-due": {
         "task": "automation.tasks.process_due",
         "schedule": timedelta(seconds=60),

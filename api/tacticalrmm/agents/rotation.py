@@ -15,6 +15,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from django.db import transaction
+from django.db.models import Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -138,6 +139,25 @@ def locked(agent, kind, user):
     return row
 
 
+ADMIN_MAX_AGE = timedelta(days=7)
+REVEAL_INTERVAL = timedelta(hours=24)
+
+
+def rotation_deadline(row):
+    """Only confirmed local passwords have an age limit. Keep RustDesk independent."""
+    if row.kind == "admin" and row.active_id and row.last_confirmed:
+        weekly = row.last_confirmed + ADMIN_MAX_AGE
+        return min(weekly, row.due) if row.due else weekly
+    return row.due
+
+
+def rotation_due(now):
+    # Derive the weekly deadline from the durable confirmation timestamp.
+    # Existing records need no migration and offline time never resets the clock.
+    weekly = Q(kind="admin", last_confirmed__lte=now - ADMIN_MAX_AGE) & ~Q(active_id="")
+    return Q(due__lte=now) | weekly | ~Q(phase="idle")
+
+
 def expose(row, user):
     if row.phase not in ("idle", "ack"):
         raise CortenDeskError("Waiting for confirmation from the endpoint.")
@@ -149,10 +169,10 @@ def expose(row, user):
             ):
                 raise CortenDeskError("An authorized rotation manager is required.")
             user = row.operator
-        row.due = timezone.now() + timedelta(hours=24)
+        row.due = timezone.now() + REVEAL_INTERVAL
         row.operator = user
         row.save(update_fields=["due", "operator"])
-    return row.due
+    return rotation_deadline(row)
 
 
 def locally_enabled(row):
@@ -240,7 +260,18 @@ def advance(pk):
                 or (row.retry_at and row.retry_at > timezone.now())
             ):
                 return
-            if row.phase == "idle" and (not row.due or row.due > timezone.now()):
+            deadline = rotation_deadline(row)
+            if row.phase == "idle" and (not deadline or deadline > timezone.now()):
+                return
+            renewal = row.kind == "admin" and bool(row.active_id) and row.phase != "ack"
+            if renewal and (
+                not row.current_envelope
+                or not row.last_confirmed
+                or not deadline
+                or deadline > timezone.now()
+                or not agent.last_seen
+                or (row.retry_at and agent.last_seen <= row.retry_at)
+            ):
                 return
             payload = {}
             if row.kind == "admin":
@@ -275,8 +306,9 @@ def advance(pk):
                 link.save(update_fields=["password"])
                 confirm(row, agent, user)
                 continue
+            # Old agents reject this kind. Never retry a renewal as account setup.
             payload.update(
-                kind=row.kind,
+                kind="admin_renewal" if renewal else row.kind,
                 rotation_id=row.pending_id,
                 previous=row.active_id,
                 phase="commit" if row.phase == "ack" else row.phase,
@@ -286,6 +318,15 @@ def advance(pk):
                     {"func": "managed_rotation", "payload": payload}, timeout=24
                 )
             )
+            if renewal and reply == {
+                "status": "session_deferred",
+                "rotation_id": row.pending_id,
+            }:
+                # Keep the original operation and any staged envelope. The next
+                # heartbeat makes the same operation eligible for another check.
+                row.retry_at = agent.last_seen
+                row.save(update_fields=["retry_at"])
+                return
             expected = {"prepare": "prepared", "apply": "applied", "ack": "committed"}[
                 row.phase
             ]
@@ -316,6 +357,7 @@ def advance(pk):
             elif row.phase == "ack":
                 row.pending_id = ""
                 row.phase = "idle"
+                row.retry_at = None
                 row.save()
                 return
             row.save()
@@ -323,6 +365,7 @@ def advance(pk):
 
 def confirm(row, agent, user):
     row.due = None
+    row.retry_at = None
     row.last_confirmed = timezone.now()
     row.active_id = row.pending_id
     row.staged = b""
@@ -404,7 +447,7 @@ class SecurityOverview(APIView):
                 vault_unavailable=verified and not managed,
                 managed=managed,
                 state=row.phase if row else "unmanaged",
-                due=row.due if row else None,
+                due=rotation_deadline(row) if row else None,
                 updated=row.last_confirmed if row else None,
             )
         )

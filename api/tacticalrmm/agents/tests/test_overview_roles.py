@@ -1,5 +1,6 @@
 """Role boundaries and audit durability using synthetic records only."""
 
+import base64
 import json
 from datetime import timedelta
 from importlib import import_module
@@ -20,7 +21,8 @@ from accounts.models import Role, User
 from accounts.serializers import RoleSerializer
 from agents import overview_vault as vault
 from agents.models import Agent, ManagedRotation, WindowsOverview
-from agents.rotation import SecurityOverview, advance
+from agents.rotation import SecurityOverview, advance, rotation_deadline
+from automation.tasks import advance_rotation, process_due, retry_admin_checkins
 from clients.models import Client, Site
 from core.models import CoreSettings
 from logs.models import AuditLog
@@ -267,11 +269,11 @@ def test_fresh_asset_checks_role_session_and_revocation_without_device_entry(
     assert events(user).count() == 2
 
 
-def test_reveal_is_the_only_clock_for_an_existing_password(device, monkeypatch):
+def test_reveal_shortens_weekly_deadline_without_extending_it(device, monkeypatch):
     owner, agent = device
     row = ManagedRotation.objects.get(agent=agent, kind="admin")
     first = timezone.now()
-    row.last_confirmed = first - timedelta(days=365)
+    row.last_confirmed = first - timedelta(days=1)
     row.save(update_fields=["last_confirmed"])
     when = first
     monkeypatch.setattr(timezone, "now", lambda: when)
@@ -281,7 +283,7 @@ def test_reveal_is_the_only_clock_for_an_existing_password(device, monkeypatch):
     )
 
     with patch.object(Agent, "nats_cmd") as remote:
-        assert call(owner, agent).status_code == 200
+        assert call(owner, agent).data["due"] == first + timedelta(days=6)
         assert call(owner, agent, "recovery").status_code == 200
         advance(row.pk)
         row.refresh_from_db()
@@ -305,3 +307,112 @@ def test_reveal_is_the_only_clock_for_an_existing_password(device, monkeypatch):
         row.refresh_from_db()
         assert row.due == deadline and row.phase == "idle"
         remote.assert_not_called()
+
+
+def test_weekly_deadline_wins_over_late_reveal_and_excludes_rustdesk(
+    device, monkeypatch
+):
+    owner, agent = device
+    row = ManagedRotation.objects.get(agent=agent, kind="admin")
+    deadline = row.last_confirmed + timedelta(days=7)
+    when = deadline - timedelta(minutes=5)
+    monkeypatch.setattr(timezone, "now", lambda: when)
+    assert call(owner, agent, "reveal").data["due"] == deadline
+    row.refresh_from_db()
+    assert rotation_deadline(row) == deadline
+    other = ManagedRotation.objects.create(
+        agent=agent,
+        kind="rustdesk",
+        client=agent.site.client_id,
+        operator=owner,
+        active_id="b" * 32,
+        last_confirmed=when - timedelta(days=30),
+    )
+    assert rotation_deadline(other) is None
+    with patch.object(advance_rotation, "apply_async") as queue, patch(
+        "automation.jobs.sweep"
+    ):
+        process_due()
+        queue.assert_not_called()
+        when = deadline
+        process_due()
+        queue.assert_called_once_with(args=(row.pk,), expires=55)
+
+
+def test_unrevealed_weekly_renewal_defers_until_new_heartbeat(device, monkeypatch):
+    owner, agent = device
+    row = ManagedRotation.objects.get(agent=agent, kind="admin")
+    when = row.last_confirmed + timedelta(days=7)
+    monkeypatch.setattr(timezone, "now", lambda: when)
+    Agent.objects.filter(pk=agent.pk).update(last_seen=None)
+    assert call(owner, agent).data["due"] == when
+    with patch.object(advance_rotation, "apply_async") as queue, patch(
+        "automation.jobs.sweep"
+    ):
+        process_due()
+        queue.assert_called_once_with(args=(row.pk,), expires=55)
+    with patch.object(Agent, "nats_cmd") as remote:
+        advance(row.pk)
+        remote.assert_not_called()
+    row.refresh_from_db()
+    assert row.phase == "idle" and not row.due
+    assert rotation_deadline(row) == when
+
+    def heartbeat():
+        Agent.objects.filter(pk=agent.pk).update(last_seen=when)
+        WindowsOverview.objects.filter(agent=agent).update(
+            report={"admin_rotation_enabled": True}, reported_at=when
+        )
+
+    requests = []
+
+    async def fixture(message, timeout):
+        p = message["payload"]
+        requests.append((p["phase"], p["rotation_id"]))
+        response = {"rotation_id": p["rotation_id"]}
+        if p["phase"] == "commit":
+            return dict(response, status="committed")
+        assert p["kind"] == "admin_renewal"
+        if len(requests) in (1, 3):
+            return dict(response, status="session_deferred")
+        if p["phase"] == "prepare":
+            return dict(
+                response,
+                status="prepared",
+                sealed=base64.b64encode(b"s" * 512).decode(),
+            )
+        return dict(response, status="applied")
+
+    heartbeat()
+    with patch.object(Agent, "nats_cmd", side_effect=fixture), patch.object(
+        advance_rotation, "apply_async"
+    ) as queue:
+        for phase in ("prepare", "apply"):
+            advance(row.pk)
+            row.refresh_from_db()
+            assert row.phase == phase and row.retry_at == when
+            assert bytes(row.current_envelope) == b"test-envelope"
+            assert row.active_id == "a" * 32
+            count = len(requests)
+            advance(row.pk)
+            assert len(requests) == count
+            retry_admin_checkins()
+            queue.assert_not_called()
+            when += timedelta(seconds=40)
+            heartbeat()
+            retry_admin_checkins()
+            queue.assert_called_once_with(args=(row.pk,), expires=10)
+            queue.reset_mock()
+        advance(row.pk)
+    row.refresh_from_db()
+    assert [step for step, _ in requests] == [
+        "prepare",
+        "prepare",
+        "apply",
+        "apply",
+        "commit",
+    ]
+    assert {rid for _, rid in requests} == {row.active_id}
+    assert row.phase == "idle" and not row.due and not row.retry_at
+    assert row.last_confirmed == when
+    assert rotation_deadline(row) == when + timedelta(days=7)

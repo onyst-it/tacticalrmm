@@ -50,19 +50,40 @@ def advance_rotation(pk):
 
 
 @app.task(ignore_result=True)
-def process_due(agent_pk=None):
-    from django.db.models import Q
+def retry_admin_checkins():
+    """Wake only deferred renewals for which a later heartbeat has arrived."""
+    from django.db.models import F
     from django.utils import timezone
 
     from agents.models import ManagedRotation
 
+    waiting = ManagedRotation.objects.filter(
+        kind="admin",
+        phase__in=("prepare", "apply"),
+        retry_at__lte=timezone.now(),
+        retry_at__lt=F("agent__last_seen"),
+    ).exclude(active_id="")
+    for pk in waiting.values_list("pk", flat=True):
+        advance_rotation.apply_async(args=(pk,), expires=10)
+
+
+@app.task(ignore_result=True)
+def process_due(agent_pk=None):
+    from django.db.models import F, Q
+    from django.utils import timezone
+
+    from agents.models import ManagedRotation
+    from agents.rotation import rotation_due
+
     from .jobs import sweep
 
     now = timezone.now()
-    due = ManagedRotation.objects.filter(Q(due__lte=now) | ~Q(phase="idle"))
+    due = ManagedRotation.objects.filter(rotation_due(now))
+    renewal = Q(kind="admin", phase__in=("prepare", "apply")) & ~Q(active_id="")
     if agent_pk:
         due = due.filter(agent_id=agent_pk)
-        due.update(retry_at=None)
+        due.exclude(renewal).update(retry_at=None)
+    due = due.exclude(renewal & Q(retry_at__gte=F("agent__last_seen")))
     for pk in due.filter(Q(retry_at=None) | Q(retry_at__lte=now)).values_list(
         "pk", flat=True
     ):
