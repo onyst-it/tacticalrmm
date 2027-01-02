@@ -3,7 +3,7 @@ type: process
 universe: live
 status: verified
 verified_on: 2027-01-02
-revision: dd700ede51ff757414de7451022fff4cdce771b1
+revision: 87281de9592980bf97564ffbac4a32ba0a741c16
 consumes: [../objects/delivery/pair.md]
 produces: [../objects/delivery/pair.md]
 ---
@@ -30,11 +30,11 @@ Cached packages alone must never authorize a deployment.
 8. Respect the site hold and the workload and deployment locks before starting a bounded switch. [ops/release/activate.py:72](../../ops/release/activate.py#L72)
 9. Classify new migrations. Permit only the pinned role pair or a bounded chain of nullable field additions. [ops/release/compatible.py:97](../../ops/release/compatible.py#L97)
 10. Rehearse the approved plan on a restored copy before arming recovery. [ops/release/promote.py:285](../../ops/release/promote.py#L285)
-11. Through the separately installed site adapter, record pause intent and warm-drain the scheduler and worker using pinned container identities. [ops/release/drain.py:166](../../ops/release/drain.py#L166)
+11. Through the separately installed site adapter, record pause intent and warm-drain the scheduler and worker using pinned container identities. [ops/release/drain.py:167](../../ops/release/drain.py#L167)
 12. Apply the same plan transactionally through the previous Django environment. [ops/release/compatible.py:139](../../ops/release/compatible.py#L139)
 13. Verify the migration receipt before swapping code and check health before accepting. [ops/release/promote.py:331](../../ops/release/promote.py#L331)
-14. Resume only originally running containers after any pending warm stop finishes, then require the targeted worker's queue response. [ops/release/drain.py:258](../../ops/release/drain.py#L258) [ops/release/drain.py:219](../../ops/release/drain.py#L219)
-15. On failure restore the previous application files and preserve any committed additive schema. [ops/release/promote.py:193](../../ops/release/promote.py#L193)
+14. Resume only originally running containers after any pending warm stop finishes, then require the targeted worker's queue response. [ops/release/drain.py:259](../../ops/release/drain.py#L259) [ops/release/drain.py:220](../../ops/release/drain.py#L220)
+15. On failure restore the previous application files and preserve any committed additive schema. The recovery hook warm-restarts the restored worker code even after a prior normal resume, preserving its original state and one shared deadline. [ops/release/promote.py:193](../../ops/release/promote.py#L193) [ops/release/drain.py:298](../../ops/release/drain.py#L298)
 
 ## If you change this
 
