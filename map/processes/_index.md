@@ -2,6 +2,7 @@
 # Processes
 
 - [Prepare an application pair](candidate.md) (verified)
+- [Verify the agent release catalog](catalog.md) (verified)
 - [Move selected assets](move.md) (verified)
 - [Reconcile an agent check-in](reconcile.md) (verified)
 - [Refresh Windows Overview](report.md) (verified)

@@ -2,8 +2,8 @@
 type: process
 universe: live
 status: verified
-verified_on: 2026-12-29
-revision: b2f24a7f6b13c10c8aa3644a30eff2b1c35c130f
+verified_on: 2027-01-02
+revision: cf08b6b75949777e7668d5173b1603e04bb19a1f
 consumes: [../objects/inventory/asset.md, ../objects/delivery/updates.md]
 produces: [../objects/delivery/updates.md]
 ---

@@ -3,8 +3,8 @@ type: object
 cluster: delivery
 universe: live
 status: verified
-verified_on: 2026-12-29
-revision: b2f24a7f6b13c10c8aa3644a30eff2b1c35c130f
+verified_on: 2027-01-02
+revision: cf08b6b75949777e7668d5173b1603e04bb19a1f
 entity: api/tacticalrmm/agents/update_groups.py
 ---
 
@@ -18,7 +18,7 @@ A mixed-version fleet can need an intermediate build, a hold or an explicit roll
 
 ## Shape
 
-Priority, scope and ID break ties. The resolver uses platform, architecture and catalog. Apply checks the reviewed preview.
+Priority, scope and ID break ties. The resolver uses platform, architecture and catalog. Apply checks the reviewed preview. The catalog combines existing trusted pins with the last verified database cache. An administrator can [request catalog verification](../../processes/catalog.md) without changing a group.
 
 ## Connected to
 
@@ -39,5 +39,6 @@ Operators propose groups. Reconciliation tasks consume the effective policy.
 - [api/tacticalrmm/agents/update_groups.py:101](../../../api/tacticalrmm/agents/update_groups.py#L101)
 - [api/tacticalrmm/agents/update_groups.py:122](../../../api/tacticalrmm/agents/update_groups.py#L122)
 - [api/tacticalrmm/agents/update_groups.py:152](../../../api/tacticalrmm/agents/update_groups.py#L152)
-- [api/tacticalrmm/agents/update_group_views.py:168](../../../api/tacticalrmm/agents/update_group_views.py#L168)
-- [api/tacticalrmm/agents/update_group_views.py:200](../../../api/tacticalrmm/agents/update_group_views.py#L200)
+- [api/tacticalrmm/agents/update_group_views.py:361](../../../api/tacticalrmm/agents/update_group_views.py#L361)
+- [api/tacticalrmm/agents/update_group_views.py:407](../../../api/tacticalrmm/agents/update_group_views.py#L407)
+- [api/tacticalrmm/agents/owned_updates.py:324](../../../api/tacticalrmm/agents/owned_updates.py#L324)
