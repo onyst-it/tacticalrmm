@@ -3,7 +3,7 @@ type: process
 universe: live
 status: verified
 verified_on: 2027-01-01
-revision: 89e103d769f9cf2a559f8a1845ac6dd67b453f41
+revision: 3cd63e70906cd7491dea58a06e470d32b68ab1aa
 consumes: [../objects/inventory/asset.md]
 produces: [../objects/inventory/overview.md]
 ---
@@ -20,10 +20,10 @@ Public reporting and private operator access need distinct checks.
 
 ## Steps
 
-1. Resolve the reporting agent and validate its payload. [api/tacticalrmm/apiv3/windows_overview.py:70](../../api/tacticalrmm/apiv3/windows_overview.py#L70)
-2. Lock or create the device report. [api/tacticalrmm/apiv3/windows_overview.py:78](../../api/tacticalrmm/apiv3/windows_overview.py#L78)
-3. Evaluate the two viewer permissions for the requested agent. [api/tacticalrmm/agents/rotation.py:309](../../api/tacticalrmm/agents/rotation.py#L309)
-4. Evaluate the session separately from the report. [api/tacticalrmm/agents/rotation.py:314](../../api/tacticalrmm/agents/rotation.py#L314)
+1. Resolve the reporting agent and validate its payload. [api/tacticalrmm/apiv3/windows_overview.py:137](../../api/tacticalrmm/apiv3/windows_overview.py#L137)
+2. Lock or create the device report. [api/tacticalrmm/apiv3/windows_overview.py:145](../../api/tacticalrmm/apiv3/windows_overview.py#L145)
+3. Evaluate the two viewer permissions for the requested agent. [api/tacticalrmm/agents/rotation.py:353](../../api/tacticalrmm/agents/rotation.py#L353)
+4. Evaluate the session separately from the report. [api/tacticalrmm/agents/rotation.py:358](../../api/tacticalrmm/agents/rotation.py#L358)
 
 ## If you change this
 
@@ -38,4 +38,4 @@ Agent reporter and operator dashboard.
 
 [Asset identity](../objects/inventory/asset.md), [Windows Overview](../objects/inventory/overview.md)
 
-Start at [api/tacticalrmm/apiv3/windows_overview.py:70](../../api/tacticalrmm/apiv3/windows_overview.py#L70).
+Start at [api/tacticalrmm/apiv3/windows_overview.py:137](../../api/tacticalrmm/apiv3/windows_overview.py#L137).

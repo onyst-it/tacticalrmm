@@ -4,7 +4,7 @@ cluster: inventory
 universe: live
 status: verified
 verified_on: 2027-01-01
-revision: 89e103d769f9cf2a559f8a1845ac6dd67b453f41
+revision: 3cd63e70906cd7491dea58a06e470d32b68ab1aa
 entity: api/tacticalrmm/agents/models.py
 ---
 
@@ -37,6 +37,6 @@ The backend coordinates endpoint receipts. Test only with synthetic records.
 
 - [api/tacticalrmm/agents/models.py:1342](../../../api/tacticalrmm/agents/models.py#L1342)
 - [api/tacticalrmm/agents/models.py:1357](../../../api/tacticalrmm/agents/models.py#L1357)
-- [api/tacticalrmm/agents/rotation.py:102](../../../api/tacticalrmm/agents/rotation.py#L102)
-- [api/tacticalrmm/agents/rotation.py:177](../../../api/tacticalrmm/agents/rotation.py#L177)
-- [api/tacticalrmm/agents/rotation.py:280](../../../api/tacticalrmm/agents/rotation.py#L280)
+- [api/tacticalrmm/agents/rotation.py:141](../../../api/tacticalrmm/agents/rotation.py#L141)
+- [api/tacticalrmm/agents/rotation.py:218](../../../api/tacticalrmm/agents/rotation.py#L218)
+- [api/tacticalrmm/agents/rotation.py:324](../../../api/tacticalrmm/agents/rotation.py#L324)

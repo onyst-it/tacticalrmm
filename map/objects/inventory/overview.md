@@ -4,7 +4,7 @@ cluster: inventory
 universe: live
 status: verified
 verified_on: 2027-01-01
-revision: ee72839b9eb04ce6b653e9327e28cc2d50bd6fe3
+revision: 7509483ff87fdb5ffb118b45e84f4fa76ea1596f
 entity: api/tacticalrmm/agents/models.py
 ---
 
@@ -19,6 +19,8 @@ Agent submissions and operator access have different trust boundaries.
 ## Shape
 
 The agent endpoint accepts reports. Two independent viewer permissions govern requests for local passwords and BitLocker records. Each permission follows Windows asset visibility. Both superuser forms inherit both permissions. The protected vault verifies the operator and two-factor session separately.
+
+For a confirmed local password, the first successful audited reveal starts one 24-hour deadline. Repeated reveals keep that deadline. A password can remain unrevealed indefinitely. Offline devices retain pending work. See the deadline test at [api/tacticalrmm/agents/tests/test_overview_roles.py:270](../../../api/tacticalrmm/agents/tests/test_overview_roles.py#L270).
 
 ## Connected to
 
@@ -38,12 +40,12 @@ The Windows agent submits. The dashboard requests operator-scoped state.
 ## See
 
 - [api/tacticalrmm/agents/models.py:1332](../../../api/tacticalrmm/agents/models.py#L1332)
-- [api/tacticalrmm/apiv3/windows_overview.py:70](../../../api/tacticalrmm/apiv3/windows_overview.py#L70)
+- [api/tacticalrmm/apiv3/windows_overview.py:137](../../../api/tacticalrmm/apiv3/windows_overview.py#L137)
 - [api/tacticalrmm/accounts/models.py:116](../../../api/tacticalrmm/accounts/models.py#L116)
 - [api/tacticalrmm/accounts/migrations/0045_overview_view_roles.py:4](../../../api/tacticalrmm/accounts/migrations/0045_overview_view_roles.py#L4)
 - [api/tacticalrmm/accounts/migrations/0046_overview_role_defaults.py:10](../../../api/tacticalrmm/accounts/migrations/0046_overview_role_defaults.py#L10)
-- [api/tacticalrmm/agents/tests/test_overview_roles.py:91](../../../api/tacticalrmm/agents/tests/test_overview_roles.py#L91)
-- [api/tacticalrmm/agents/rotation.py:61](../../../api/tacticalrmm/agents/rotation.py#L61)
-- [api/tacticalrmm/agents/rotation.py:290](../../../api/tacticalrmm/agents/rotation.py#L290)
-- [api/tacticalrmm/agents/rotation.py:400](../../../api/tacticalrmm/agents/rotation.py#L400)
+- [api/tacticalrmm/agents/tests/test_overview_roles.py:92](../../../api/tacticalrmm/agents/tests/test_overview_roles.py#L92)
+- [api/tacticalrmm/agents/rotation.py:100](../../../api/tacticalrmm/agents/rotation.py#L100)
+- [api/tacticalrmm/agents/rotation.py:334](../../../api/tacticalrmm/agents/rotation.py#L334)
+- [api/tacticalrmm/agents/rotation.py:444](../../../api/tacticalrmm/agents/rotation.py#L444)
 - [api/tacticalrmm/agents/overview_vault.py:105](../../../api/tacticalrmm/agents/overview_vault.py#L105)

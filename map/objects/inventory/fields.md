@@ -3,8 +3,8 @@ type: object
 cluster: inventory
 universe: live
 status: verified
-verified_on: 2026-12-29
-revision: b2f24a7f6b13c10c8aa3644a30eff2b1c35c130f
+verified_on: 2027-01-01
+revision: 7509483ff87fdb5ffb118b45e84f4fa76ea1596f
 entity: api/tacticalrmm/apiv3/asset_fields.py
 ---
 
@@ -19,6 +19,8 @@ The server must enforce field permissions even when a caller skips the dashboard
 ## Shape
 
 The handler locks the endpoint. Custom values require per-field opt-in and protected names are rejected. Dedicated operations have separate payloads.
+
+The legacy rotation request at [api/tacticalrmm/apiv3/asset_fields.py:240](../../../api/tacticalrmm/apiv3/asset_fields.py#L240) can report a pending change to an authorized caller. It returns HTTP 409 when no work is pending. It cannot set or change a deadline.
 
 ## Connected to
 
@@ -35,8 +37,8 @@ Endpoint transport submits requests. The API returns a result and count for ordi
 
 ## See
 
-- [api/tacticalrmm/apiv3/asset_fields.py:281](../../../api/tacticalrmm/apiv3/asset_fields.py#L281)
-- [api/tacticalrmm/apiv3/asset_fields.py:288](../../../api/tacticalrmm/apiv3/asset_fields.py#L288)
+- [api/tacticalrmm/apiv3/asset_fields.py:275](../../../api/tacticalrmm/apiv3/asset_fields.py#L275)
+- [api/tacticalrmm/apiv3/asset_fields.py:282](../../../api/tacticalrmm/apiv3/asset_fields.py#L282)
 - [api/tacticalrmm/apiv3/asset_fields.py:129](../../../api/tacticalrmm/apiv3/asset_fields.py#L129)
-- [api/tacticalrmm/apiv3/asset_fields.py:304](../../../api/tacticalrmm/apiv3/asset_fields.py#L304)
+- [api/tacticalrmm/apiv3/asset_fields.py:298](../../../api/tacticalrmm/apiv3/asset_fields.py#L298)
 - [api/tacticalrmm/agents/models.py:1360](../../../api/tacticalrmm/agents/models.py#L1360)
