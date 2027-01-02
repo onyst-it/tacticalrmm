@@ -8,6 +8,12 @@ Install the reviewed tools as root-owned files under /usr/local/lib/onyst-trmm-r
 
 On Linux run `python3 -B -m unittest discover` in this folder. The offline stage command takes a cache directory, an existing private destination and the reviewed fingerprint. It checks freshness, revalidates both packages and prepares an isolated release without executing application code.
 
+## Fork workflow recovery
+
+If a master push produces no workflow run, inspect the repository's Actions page while signed in as its maintainer. GitHub can disable inherited workflows at the fork level even when the repository permissions API reports Actions enabled and the workflow API reports an active workflow. The signed-in page provides an explicit re-enable control for this state. Review the configured workflows, use that control and confirm that the page reports Actions enabled.
+
+After re-enabling, send a fresh reviewed push to master and verify that the resulting successful push run matches the current head. Preserve the normal candidate publication and pull-service checks. A previous commit's passing run cannot authorize a new head. A local test result or an accepted per-workflow enable API request does not establish that the fork-level pause is cleared.
+
 ## Site integration
 
 A host administrator supplies an independent private profile, initial inventory and a root-owned site adapter for checks, rehearsed backup, pausing workers, resuming, application verification and recovery. See the protected host deployment guide for the exact controls. The public project contains no operational profile. The API requires ONYST_OVERVIEW_KEY_FILE in private Django settings, pointing to the existing backend-only protected read-only mount. Missing policy, key or valid two-factor session denies protected access.
