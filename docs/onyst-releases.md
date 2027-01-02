@@ -14,6 +14,10 @@ The dashboard shows the ONYST backend release next to Tactical RMM. Its tooltip 
 
 See [Scoped Windows enrollment](onyst-enrollment.md) for the versioned installer policy and gateway rule.
 
+## Release 2.12.0.16 validation
+
+The coordinated January 2, 2027 source review covered agent 2.12.0.16, backend 1.6.1.14 and dashboard 0.101.65.12. Isolated backend validation passed 957 Django tests, 24 subtests and 11 release-service tests. The dashboard passed 18 tests and its production build. Agent fixtures covered account identity, incomplete setup, session deferral, encrypted receipts and update recovery. The Windows pilot confirmed the signed runtime, service startup, retained enrollment and dashboard connectivity. Live credential recovery remains a separate verification task.
+
 ## Prepare and verify a release
 
 A push or merge to master approves the tested application pair for production. Force pushes and deletion of master are blocked, including for admins. Use a revert commit to undo a change. A local commit alone has no production effect.
