@@ -2,8 +2,8 @@
 type: process
 universe: live
 status: verified
-verified_on: 2027-01-01
-revision: fbd89ffeb6df679dc5521bafa7438fbf99fa9700
+verified_on: 2027-01-02
+revision: dd700ede51ff757414de7451022fff4cdce771b1
 consumes: [../objects/delivery/pair.md]
 produces: [../objects/delivery/pair.md]
 ---
@@ -30,9 +30,11 @@ Cached packages alone must never authorize a deployment.
 8. Respect the site hold and the workload and deployment locks before starting a bounded switch. [ops/release/activate.py:72](../../ops/release/activate.py#L72)
 9. Classify new migrations. Permit only the pinned role pair or a bounded chain of nullable field additions. [ops/release/compatible.py:97](../../ops/release/compatible.py#L97)
 10. Rehearse the approved plan on a restored copy before arming recovery. [ops/release/promote.py:285](../../ops/release/promote.py#L285)
-11. Apply the same plan transactionally through the previous Django environment. [ops/release/compatible.py:139](../../ops/release/compatible.py#L139)
-12. Verify the migration receipt before swapping code and check health before accepting. [ops/release/promote.py:331](../../ops/release/promote.py#L331)
-13. On failure restore the previous application files and preserve any committed additive schema. [ops/release/promote.py:193](../../ops/release/promote.py#L193)
+11. Through the separately installed site adapter, record pause intent and warm-drain the scheduler and worker using pinned container identities. [ops/release/drain.py:166](../../ops/release/drain.py#L166)
+12. Apply the same plan transactionally through the previous Django environment. [ops/release/compatible.py:139](../../ops/release/compatible.py#L139)
+13. Verify the migration receipt before swapping code and check health before accepting. [ops/release/promote.py:331](../../ops/release/promote.py#L331)
+14. Resume only originally running containers after any pending warm stop finishes, then require the targeted worker's queue response. [ops/release/drain.py:258](../../ops/release/drain.py#L258) [ops/release/drain.py:219](../../ops/release/drain.py#L219)
+15. On failure restore the previous application files and preserve any committed additive schema. [ops/release/promote.py:193](../../ops/release/promote.py#L193)
 
 ## If you change this
 
@@ -42,6 +44,8 @@ Cached packages alone must never authorize a deployment.
 ## Surfaces
 
 Build workflow, isolated reader and site activator. The master push authorizes activation after validation.
+
+The optional pinned drain helper persists protected recovery state before container changes. A client timeout leaves the daemon's TERM shutdown pending rather than forcing a kill. The private adapter must preserve legacy recovery explicitly and mark intent before invoking the helper. Neither application ZIPs nor a master push can install this privileged helper.
 
 ## See
 

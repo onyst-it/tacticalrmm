@@ -20,6 +20,14 @@ A host administrator supplies an independent private profile, initial inventory 
 
 The local review command checks for drift, mismatched artifacts, unexpected API files, dependency changes, migrations and static name collisions. Apply requires the exact verified fingerprint and a bounded time window. The installer retains previous static assets, the previous index, affected source files and a database backup. File removal, new runtime modules and schema changes outside the policy below require separate review.
 
+### Warm worker drain
+
+Install the reviewed `drain.py` independently alongside the pinned host tools. The private adapter marks its pause intent before invoking `python3 -I -B drain.py pause WORK BEAT WORKER --timeout 80`. The helper records protected state before effects, pins container IDs, stops the scheduler first and sends ordinary TERM to the worker with Docker's unlimited stop timeout. Active jobs finish and the broker retains queued work. It never purges jobs, revokes tasks or escalates to SIGKILL. A Docker CLI deadline can expire while the daemon continues the warm stop.
+
+For a normal switch call `resume` with a 55-second budget; allow up to 150 seconds within the existing recovery hook's 180-second budget. Resume repeats an ambiguous saved stop intent, waits for actual exit and restores only the originally running containers. Require the targeted worker's queue response before acceptance. Retain state on any failure. A private adapter must distinguish a new marker with no helper state, which means no container mutation occurred, from a legacy pause that predates this helper. Keep that legacy recovery path explicit and preserve the original attempt directory.
+
+The helper is invoked only under the controller's existing locks. Application candidates cannot install it. Synthetic unit tests cover partial shutdown, identity drift and protected state. A real Celery/broker rehearsal must also cover active, reserved and scheduled jobs plus a timed-out stop followed by immediate recovery before changing a site's worker lifecycle.
+
 ## Compatible schema changes
 
 Install the reviewed `compatible.py` alongside `promote.py`. Keep both pinned. A missing migration hook or receipt stops an expansion.

@@ -6,7 +6,7 @@ The table tracks source versions. Deployment, signatures and pilot evidence are 
 
 | Fork | Upstream base | ONYST version | Version source |
 | --- | --- | --- | --- |
-| TacticalRMM backend | `1.6.1` | `1.6.1.15` | `TRMM_VERSION` and `ONYST_TRMM_REVISION` in `api/tacticalrmm/tacticalrmm/settings.py` |
+| TacticalRMM backend | `1.6.1` | `1.6.1.16` | `TRMM_VERSION` and `ONYST_TRMM_REVISION` in `api/tacticalrmm/tacticalrmm/settings.py` |
 | TacticalRMM dashboard | `0.101.65` | `0.101.65.13` | `version` and `onystRevision` in the dashboard's `package.json` |
 | TacticalRMM agent | `2.12.0` | `2.12.0.17` | `version` in the agent's `main.go` and the Windows package metadata |
 
@@ -47,7 +47,7 @@ The signing host runs scripts/onyst-release-catalog.py --check or --sync. Only n
 
 The Agent Updates refresh button also requests verification immediately through the existing Celery worker. It does not need host command execution or a signing key. The administrator-only `POST /agents/assets/update-groups/catalog-sync/` queues one audited request. Concurrent clicks share that request, and the dashboard polls its matching status before reloading the list. Opening the dialog remains read-only. Recent requests are throttled and stale requests can be retried.
 
-For new runtime versions, the worker verifies the public CMS receipt against the pinned signing certificate, matches the approved GitHub ledger and source tag, then streams both GitHub runtime downloads through SHA-256. Previously trusted pins are retained and checked against current stable GitHub asset metadata. Expired unsigned CI artifacts do not prevent importing a signed release. Successful verification stores the catalog in the private database state and starts normal update reconciliation when automatic updates are enabled. Group priorities, pins, pauses and rollback consent still apply.
+For new runtime versions, the worker fetches the fixed `release-proof.p7m` asset from the same stable GitHub release. It verifies the exact asset name, HTTPS URL, bounded size and GitHub digest before checking the CMS receipt against the pinned signing certificate. It then matches the approved GitHub ledger and source tag and streams both GitHub runtime downloads through SHA-256. The application does not fetch receipts from its own public origin. Previously trusted pins are retained and checked against current stable GitHub asset metadata, without requiring a newly added receipt asset. Expired unsigned CI artifacts do not prevent importing a signed release. Successful verification stores the catalog in the private database state and starts normal update reconciliation when automatic updates are enabled. Group priorities, pins, pauses and rollback consent still apply.
 
 The dialog displays progress, failure and the last successful verification time. Failed downloads, missing OpenSSL, invalid signatures or changed digests retain the previous catalog. Neither a queued request nor a failed snapshot reload is shown as a confirmed refresh. The worker needs outbound HTTPS to the fixed release sources and an OpenSSL CMS verifier. The existing scheduled host verification remains available independently.
 

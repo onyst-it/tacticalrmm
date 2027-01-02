@@ -4,7 +4,7 @@ cluster: delivery
 universe: live
 status: verified
 verified_on: 2027-01-02
-revision: cf08b6b75949777e7668d5173b1603e04bb19a1f
+revision: dd700ede51ff757414de7451022fff4cdce771b1
 entity: api/tacticalrmm/agents/update_groups.py
 ---
 
@@ -41,4 +41,4 @@ Operators propose groups. Reconciliation tasks consume the effective policy.
 - [api/tacticalrmm/agents/update_groups.py:152](../../../api/tacticalrmm/agents/update_groups.py#L152)
 - [api/tacticalrmm/agents/update_group_views.py:361](../../../api/tacticalrmm/agents/update_group_views.py#L361)
 - [api/tacticalrmm/agents/update_group_views.py:407](../../../api/tacticalrmm/agents/update_group_views.py#L407)
-- [api/tacticalrmm/agents/owned_updates.py:324](../../../api/tacticalrmm/agents/owned_updates.py#L324)
+- [api/tacticalrmm/agents/owned_updates.py:353](../../../api/tacticalrmm/agents/owned_updates.py#L353)

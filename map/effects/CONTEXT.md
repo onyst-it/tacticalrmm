@@ -26,7 +26,7 @@
 | Refresh signed agent releases | [Verify the release catalog](../processes/catalog.md) → [Agent update groups](../objects/delivery/updates.md) | [Catalog verification](../../api/tacticalrmm/agents/tests/test_catalog_verification.py), [queue](../../api/tacticalrmm/agents/tests/test_catalog_sync.py) and [worker](../../api/tacticalrmm/agents/tests/test_catalog_sync_task.py) tests |
 | Schedule a bridge step | [Reconcile an agent check-in](../processes/reconcile.md) → [Agent update groups](../objects/delivery/updates.md) | [test_update_checkin.py](../../api/tacticalrmm/agents/tests/test_update_checkin.py) |
 | Assign CortenDesk settings | [CortenDesk assignment](../objects/delivery/cortendesk.md) | [test_cortendesk_deployment.py](../../api/tacticalrmm/automation/test_cortendesk_deployment.py) |
-| Review an application candidate or schema change | [Application release receipt](../objects/delivery/pair.md) → [Prepare an application pair](../processes/candidate.md) | [test_pull.py](../../ops/release/test_pull.py), [test_activate.py](../../ops/release/test_activate.py) and [test_compatible.py](../../ops/release/test_compatible.py) |
+| Review an application candidate or schema change | [Application release receipt](../objects/delivery/pair.md) → [Prepare an application pair](../processes/candidate.md) | [test_pull.py](../../ops/release/test_pull.py), [test_activate.py](../../ops/release/test_activate.py), [test_compatible.py](../../ops/release/test_compatible.py) and [test_drain.py](../../ops/release/test_drain.py) |
 
 ## Outputs
 
